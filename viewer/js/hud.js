@@ -41,16 +41,25 @@ const missionsEl = document.getElementById("missions");
 const MAX_OPEN_SHOWN = 6;
 const MAX_FINISHED_SHOWN = 3;
 
+// Short label: state, plus "on hold", "waiting" or the attempt number when relevant
+function missionLabel(m) {
+  if (m.state === "queued" && m.onHold) return "on hold";
+  if (m.phase) return "waiting";
+  if (m.state === "retrying") return `retry ${m.attempt}/${m.maxAttempts}`;
+  return m.state;
+}
+
 const missionRow = (m) => `
-  <li class="mission mission--${m.state}" title="${m.error ?? ""}">
+  <li class="mission mission--${m.state}" title="${m.error ?? m.history?.at(-1)?.error ?? ""}">
     <span class="mission__id">${m.id}</span>
     <span class="mission__goal">(${fmt(m.goal.x, 1)}, ${fmt(m.goal.y, 1)})</span>
-    <span class="pill pill--${m.state}">${m.state}</span>
+    <span class="pill pill--${m.state}">${missionLabel(m)}</span>
   </li>`;
 
 export function renderMissions(list) {
-  const open = list.filter((m) => m.state === "active" || m.state === "queued");
-  const done = list.filter((m) => m.state !== "active" && m.state !== "queued").slice(0, MAX_FINISHED_SHOWN);
+  const isOpen = (m) => m.state === "active" || m.state === "queued" || m.state === "retrying";
+  const open = list.filter(isOpen);
+  const done = list.filter((m) => !isOpen(m)).slice(0, MAX_FINISHED_SHOWN);
   if (!open.length && !done.length) {
     missionsEl.innerHTML = `<li class="empty">None yet. Double-click the floor.</li>`;
     return;

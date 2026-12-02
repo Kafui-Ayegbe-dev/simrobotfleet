@@ -1,6 +1,9 @@
 // Minimal rosbridge v2 client over WebSocket.
 // Handles: advertise, publish, subscribe, and automatic reconnect
 // (re-advertising and re-subscribing everything after a drop).
+//
+// simulateOutage(ms) drops the connection and refuses to reconnect until the
+// time is up, to test how the rest of the system copes (see src/faults/).
 import { EventEmitter } from "node:events";
 import WebSocket from "ws";
 
@@ -13,9 +16,17 @@ export class RosBridge extends EventEmitter {
     this.connected = false;
     this.advertised = new Map(); // topic -> type
     this.subscriptions = new Map(); // topic -> { type, handlers: Set }
+    this.outageUntil = 0;
+    this.reconnectTimer = null;
   }
 
   connect() {
+    clearTimeout(this.reconnectTimer);
+    const wait = this.outageUntil - Date.now();
+    if (wait > 0) {
+      this.reconnectTimer = setTimeout(() => this.connect(), wait);
+      return;
+    }
     this.ws = new WebSocket(this.url);
 
     this.ws.on("open", () => {
@@ -38,11 +49,29 @@ export class RosBridge extends EventEmitter {
       const wasConnected = this.connected;
       this.connected = false;
       if (wasConnected) this.emit("disconnected");
-      setTimeout(() => this.connect(), this.reconnectMs);
+      const wait = Math.max(this.reconnectMs, this.outageUntil - Date.now());
+      this.reconnectTimer = setTimeout(() => this.connect(), wait);
     });
 
     // 'close' always follows 'error', so reconnect is handled there.
     this.ws.on("error", (err) => this.emit("error", err));
+  }
+
+  /** Fault testing: drop the connection now and stay offline for durationMs. */
+  simulateOutage(durationMs) {
+    this.outageUntil = Date.now() + durationMs;
+    this.ws?.terminate();
+  }
+
+  /** End a simulated outage early and reconnect straight away. */
+  endOutage() {
+    if (this.outageUntil <= Date.now()) return;
+    this.outageUntil = 0;
+    if (!this.connected) this.connect();
+  }
+
+  get inOutage() {
+    return this.outageUntil > Date.now();
   }
 
   advertise(topic, type) {

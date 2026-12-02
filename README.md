@@ -1,6 +1,6 @@
 # RoboOps
 
-Robot fleet management with Node.js + ROS 2. It drives a simulated TurtleBot3 over HTTP, sends it on autonomous missions (it navigates to each goal by itself, one after another), and shows everything live in an operator dashboard and a 3D viewer with VR support built in. See [docs/roadmap.md](docs/roadmap.md) for what's next and [docs/architecture.md](docs/architecture.md) for how it fits together.
+Robot fleet management with Node.js + ROS 2. It drives a simulated TurtleBot3 over HTTP, sends it on autonomous missions (it navigates to each goal by itself, one after another), recovers from failures (retries, riding out connection drops, holding work while a robot is offline), and shows everything live in an operator dashboard and a 3D viewer with VR support built in. See [docs/roadmap.md](docs/roadmap.md) for what's next and [docs/architecture.md](docs/architecture.md) for how it fits together.
 
 Runs on Apple Silicon. It uses `turtlebot3_fake_node` (a kinematic sim) because Gazebo doesn't run on ARM64.
 
@@ -14,7 +14,8 @@ roboops/
 ├── viewer/                     # 3D / WebXR viewer (Three.js, served by the server)
 ├── sim/                        # ROS 2 side (runs in Docker)
 │   ├── docker/Dockerfile
-│   └── launch/roboops_sim.launch.py
+│   ├── launch/roboops_sim.launch.py
+│   └── scripts/cmd_vel_watchdog.py   # robot-side safety stop
 └── server/                     # Node.js backend (runs on your Mac)
     ├── src/
     │   ├── index.js            # entry point
@@ -26,6 +27,7 @@ roboops/
     │   ├── realtime/           # Socket.IO live status + mission events
     │   ├── missions/           # mission queue and lifecycle
     │   ├── navigation/         # go-to-goal controller that drives missions
+    │   ├── faults/             # fault testing: simulate drops, lost position, stalls
     │   ├── telemetry/          # rolling pose history
     │   └── utils/
     ├── test/                   # API tests (use the mock bridge)
@@ -117,6 +119,9 @@ In VR, the robot area appears about 1 m in front of you at real scale, with a fl
 | GET | `/missions` | | All missions, newest first. Filters: `?state=` and `?robotId=` |
 | GET | `/missions/:id` | | One mission, with its state history (and `queuePosition` if queued) |
 | POST | `/missions/:id/cancel` | | Cancel a queued or active mission. 409 if it's already finished |
+| GET | `/faults` | | `{ enabled, types, active }` |
+| POST | `/faults` | `{type, durationMs, robotId?}` | Inject a fault: `disconnect`, `odom-loss` or `stall`, for 0.5–30 s |
+| DELETE | `/faults` | | End all faults now |
 | GET | `/dashboard/` | | Operator dashboard (after `npm run build` in `dashboard/`) |
 | GET | `/viewer/` | | 3D / VR viewer. `?embed=1` hides its own HUD (used by the dashboard) |
 | WS | `/socket.io` | | `robots:status` (array, ~10 Hz), `missions:snapshot` (on connect), `missions:update` (on every change) |
@@ -138,12 +143,43 @@ curl -X POST localhost:3000/missions/m-0001/cancel
 
 **How it navigates:** a go-to-goal controller runs at 10 Hz. It turns on the spot if the goal is well off to the side, otherwise it drives forward while steering toward the goal, slowing as it gets close. It counts as arrived within 5 cm.
 
-**When a mission fails** (with the reason in `error`):
+An attempt fails (with the reason recorded) if:
 - **timed out:** it took far longer than the straight-line drive should
 - **no progress:** it didn't get 2 cm closer for 5 seconds
-- **lost contact:** the robot disconnected or stopped reporting its position for 3 seconds
+- **lost contact:** the robot was unreachable for 15 seconds
 
 The robot always stops when a mission ends, for whatever reason. There's no obstacle avoidance yet: the simulated world is empty.
+
+## Failure handling and recovery
+
+- **Retries:** a failed attempt goes to `retrying`, waits (1 s, then 2 s), and tries again, up to 3 attempts. Each failure reason is kept in the mission's history. Losing the robot isn't retried: the queue is held instead.
+- **Pause, don't fail:** if the robot disconnects or its position is more than 0.5 s old, navigation pauses (`phase: "waiting for robot"`) with its timers frozen, and carries on when it's back.
+- **Lost robot:** no position for 15 s means the robot shows as `lost`. It's drawn faded at its last known position, and the dashboard shows an alert.
+- **Held queue:** missions only start when their robot is connected and reporting. Until then they wait (`onHold: true`) and start by themselves when it's back.
+- **Safety stops:**
+  - A watchdog stops the robot if moving commands stop being refreshed for 0.5 s.
+  - A manual move is cancelled when the link drops.
+  - The first thing sent after reconnecting is a stop.
+  - In the sim, `cmd_vel_watchdog` sits between `/cmd_vel` and the robot and stops it after 0.5 s of silence, even if the server or rosbridge dies completely. Turn it off with `start-sim watchdog:=false`.
+
+### Fault testing
+
+Break things on purpose and watch the system recover, from the **Fault testing** panel on the dashboard or with the API:
+
+```bash
+curl -X POST localhost:3000/faults -H 'Content-Type: application/json' -d '{"type":"disconnect","durationMs":5000}'
+curl -X POST localhost:3000/faults -H 'Content-Type: application/json' -d '{"type":"odom-loss","durationMs":5000}'
+curl -X POST localhost:3000/faults -H 'Content-Type: application/json' -d '{"type":"stall","durationMs":8000}'
+curl -X DELETE localhost:3000/faults    # end all faults now
+```
+
+| Fault | Simulates | What you should see |
+|---|---|---|
+| `disconnect` | rosbridge link loss | Mission pauses, then finishes. The server sends a stop on reconnect |
+| `odom-loss` | the robot stops reporting its position | Robot goes `stale` and fades, mission pauses, then finishes |
+| `stall` | stuck wheels or a blocked path | No progress, the attempt fails, and the mission retries and succeeds |
+
+Faults act on the server side of the link, so they work the same with the real sim and the mock. Turn fault testing off with `ROBOOPS_FAULTS=off npm start`.
 
 **Demo:** `node tools/draw-smiley.js --missions` queues 48 missions that trace a smiley face.
 
@@ -165,3 +201,4 @@ npm run mock      # or run the mock manually, then `npm start` in another tab
 - **Robot doesn't move in RViz**: set Fixed Frame to `odom`.
 - **Position reset to 0**: the sim was restarted. The fake node always starts at the origin.
 - **Changed anything in `sim/`?** Run `docker compose build && docker compose up -d --force-recreate`.
+- **Mission stuck on "on hold"**: its robot isn't connected or reporting its position. Check that `start-sim` is running.

@@ -85,7 +85,7 @@ test("fails with 'no progress' when the robot can't move", async () => {
 test("fails with 'lost contact' when odom stops", async () => {
   const robot = fakeRobot({ healthy: false });
   try {
-    const run = createGoToGoalExecutor({ ...fast, lostContactMs: 200 });
+    const run = createGoToGoalExecutor({ ...fast, waitForRobotMs: 200 });
     await assert.rejects(
       run({ id: "m1", goal: { x: 1, y: 0 } }, { robot, signal: new AbortController().signal }),
       /lost contact/

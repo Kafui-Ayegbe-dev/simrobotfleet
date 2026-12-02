@@ -12,6 +12,7 @@ import { attachRealtime } from "./realtime/socket.js";
 import { MissionManager } from "./missions/MissionManager.js";
 import { TelemetryBuffer } from "./telemetry/TelemetryBuffer.js";
 import { createGoToGoalExecutor } from "./navigation/goToGoal.js";
+import { FaultInjector } from "./faults/FaultInjector.js";
 
 const bridge = new RosBridge(config.rosbridgeUrl, { reconnectMs: config.rosbridgeReconnectMs });
 bridge.on("connected", () => console.log(`[rosbridge] connected to ${config.rosbridgeUrl}`));
@@ -23,11 +24,22 @@ const robot = new Robot("tb3_0", bridge);
 const robots = [robot];
 const telemetry = new TelemetryBuffer({ robots });
 const missions = new MissionManager({ robots, executor: createGoToGoalExecutor() });
-missions.on("update", (m) =>
-  console.log(`[mission] ${m.id} ${m.state} -> (${m.goal.x}, ${m.goal.y})${m.error ? `: ${m.error}` : ""}`)
-);
+// Log state changes (not every progress note)
+const lastLogged = new Map();
+missions.on("update", (m) => {
+  const key = `${m.state}|${m.phase ?? ""}|${m.attempt}`;
+  if (lastLogged.get(m.id) === key) return;
+  lastLogged.set(m.id, key);
+  const reason = m.history.at(-1)?.error ?? m.error;
+  const extra = [m.phase, m.state === "retrying" ? `attempt ${m.attempt}/${m.maxAttempts} failed` : null, reason]
+    .filter(Boolean)
+    .join(": ");
+  console.log(`[mission] ${m.id} ${m.state} -> (${m.goal.x}, ${m.goal.y})${extra ? ` (${extra})` : ""}`);
+});
+robot.on("safety", ({ reason }) => console.warn(`[safety] ${robot.id}: ${reason}`));
 
-const app = createApp({ bridge, robots, missions, telemetry });
+const faults = new FaultInjector({ bridge, robots });
+const app = createApp({ bridge, robots, missions, telemetry, faults, faultsEnabled: config.faultsEnabled });
 
 const useHttps = Boolean(config.httpsKey && config.httpsCert);
 const server = useHttps

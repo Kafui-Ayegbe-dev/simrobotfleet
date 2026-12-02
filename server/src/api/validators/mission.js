@@ -1,7 +1,7 @@
 import { WORLD } from "../../config/index.js";
-import { FINAL_STATES } from "../../missions/MissionManager.js";
+import { FINAL_STATES, OPEN_STATES } from "../../missions/MissionManager.js";
 
-export const MISSION_STATES = ["queued", "active", ...FINAL_STATES];
+export const MISSION_STATES = [...OPEN_STATES, ...FINAL_STATES];
 
 /** Returns { value } on success or { errors: [...] } on failure. */
 export function validateCreateMission(body = {}, { defaultRobotId }) {

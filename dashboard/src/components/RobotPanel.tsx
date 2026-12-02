@@ -9,6 +9,7 @@ const STATE_TEXT: Record<RobotStatus["state"], string> = {
   moving: "Moving",
   stale: "No position data",
   disconnected: "Disconnected",
+  lost: "Lost contact",
 };
 
 // Short, safe nudges: speed (m/s), turn (rad/s), duration (ms)
@@ -34,7 +35,7 @@ export function RobotPanel({ robot }: { robot?: RobotStatus }) {
   }
 
   const onMission = Boolean(robot.mission);
-  const canDrive = robot.connected && robot.state !== "stale" && !onMission;
+  const canDrive = robot.connected && robot.state !== "stale" && robot.state !== "lost" && !onMission;
 
   async function nudge(key: keyof typeof NUDGES) {
     const n = NUDGES[key];

@@ -173,3 +173,8 @@ canvas { display: block; }
 .embed .hud,
 .embed .hint { display: none; }
 .embed .toast { top: 10px; }
+
+/* ---------- Recovery states ---------- */
+:root { --retrying: #d29922; --lost: #6e7681; }
+.pill--retrying { background: var(--retrying); }
+.pill--lost { background: var(--lost); color: var(--text); }

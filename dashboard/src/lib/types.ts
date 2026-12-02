@@ -1,6 +1,9 @@
 // Shapes of the data the RoboOps server sends (REST and Socket.IO).
 
-export type RobotState = "idle" | "moving" | "stale" | "disconnected";
+export type RobotState = "idle" | "moving" | "stale" | "disconnected" | "lost";
+
+export type FaultType = "disconnect" | "odom-loss" | "stall";
+export interface ActiveFault { type: FaultType; until: string; robotId?: string }
 
 export interface RobotStatus {
   id: string;
@@ -11,9 +14,10 @@ export interface RobotStatus {
   lastUpdate: string | null;
   mission?: string;
   command?: { linear: number; angular: number; remainingMs: number };
+  faults?: ActiveFault[];
 }
 
-export type MissionState = "queued" | "active" | "succeeded" | "failed" | "cancelled";
+export type MissionState = "queued" | "active" | "retrying" | "succeeded" | "failed" | "cancelled";
 
 export interface Mission {
   id: string;
@@ -21,11 +25,15 @@ export interface Mission {
   type: "goto";
   goal: { x: number; y: number };
   state: MissionState;
+  attempt: number;
+  maxAttempts: number;
   createdAt: string;
   startedAt: string | null;
   endedAt: string | null;
-  history: { state: MissionState; at: string }[];
+  history: { state: MissionState; at: string; error?: string }[];
   queuePosition?: number;
+  onHold?: boolean;      // queued, waiting for the robot to come back
+  phase?: string;        // progress note, e.g. "waiting for robot"
   error?: string;
 }
 
@@ -38,4 +46,7 @@ export interface TelemetrySample {
   angular: number;
 }
 
-export const isOpen = (m: Mission) => m.state === "queued" || m.state === "active";
+export const isOpen = (m: Mission) => m.state === "queued" || m.state === "active" || m.state === "retrying";
+
+/** States where the robot's position can't be trusted right now. */
+export const isUnseen = (s: RobotState) => s === "stale" || s === "disconnected" || s === "lost";

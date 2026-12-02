@@ -12,10 +12,17 @@
 //      heading error grows, while steering to cancel the error.
 //   4. Within goalTolerance (5 cm): stop -> mission succeeded.
 //
-// FAILURES (mission -> failed, with a reason)
+// FAILURES (the attempt fails with a reason; MissionManager may retry it)
 //   - timed out:     took far longer than the straight-line drive should
 //   - no progress:   didn't get 2 cm closer for 5 s (stuck, or circling)
-//   - lost contact:  robot disconnected or stopped reporting odom for 3 s
+//   - lost contact:  robot unreachable for waitForRobotMs (15 s). Not retried:
+//                    the robot is lost, so MissionManager holds its queue instead.
+//
+// PAUSING
+// If the robot drops out (bridge down, or its position is more than
+// maxPoseAgeMs old), the loop pauses instead of failing: it reports the phase
+// "waiting for robot", freezes its timeout and no-progress clocks, and carries
+// on when the robot is back. Steering on an old position would mean driving blind.
 //
 // Cancelling the mission (or an emergency stop) aborts the loop, and the
 // robot is always stopped when the loop exits, whatever the reason.
@@ -50,7 +57,7 @@ export function createGoToGoalExecutor(options = {}) {
   const cfg = { ...NAVIGATION, ...options };
   const tickMs = 1000 / cfg.rateHz;
 
-  return async function goToGoal(mission, { robot, signal }) {
+  return async function goToGoal(mission, { robot, signal, setPhase = () => {} }) {
     const goal = mission.goal;
     const startedAt = Date.now();
     let deadline = null;
@@ -63,15 +70,30 @@ export function createGoToGoalExecutor(options = {}) {
       while (!signal.aborted) {
         const now = Date.now();
 
-        // Can we trust the pose?
-        if (!robot.healthy || !robot.pose) {
-          unhealthySince ??= now;
-          if (now - unhealthySince > cfg.lostContactMs) throw new Error("lost contact with robot");
-          robot.setVelocity(0, 0);
+        // Can we trust the pose? If not, pause until the robot is back.
+        const poseFresh = robot.lastOdomAt == null || now - robot.lastOdomAt <= cfg.maxPoseAgeMs;
+        if (!robot.healthy || !robot.pose || !poseFresh) {
+          if (unhealthySince === null) {
+            unhealthySince = now;
+            setPhase("waiting for robot");
+          }
+          if (now - unhealthySince > cfg.waitForRobotMs) {
+            const err = new Error(`lost contact with robot for ${Math.round(cfg.waitForRobotMs / 1000)} s`);
+            err.retryable = false;
+            throw err;
+          }
+          robot.setVelocity(0, 0); // harmless if the bridge is down
           await sleep(tickMs, signal);
           continue;
         }
-        unhealthySince = null;
+        if (unhealthySince !== null) {
+          // Back: don't count the outage against the timeout or progress clocks
+          const paused = now - unhealthySince;
+          if (deadline !== null) deadline += paused;
+          bestAt = now;
+          unhealthySince = null;
+          setPhase(null);
+        }
 
         const cmd = computeCommand(robot.pose, goal, cfg);
 

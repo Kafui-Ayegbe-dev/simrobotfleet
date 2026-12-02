@@ -8,7 +8,11 @@ export const STATE_COLORS = {
   moving: 0x4c9aff,
   stale: 0xd29922,
   disconnected: 0xf85149,
+  lost: 0x6e7681,
 };
+
+// States where we can't see the robot: show it faded at its last known position
+const UNSEEN = new Set(["stale", "disconnected", "lost"]);
 
 const TRAIL_MAX_POINTS = 4000;
 const TRAIL_MIN_STEP = 0.01; // metres between trail points
@@ -38,11 +42,26 @@ export class RobotView {
     this.current = null;
     this.lastTrailPoint = null;
     this.spin = this.body.getObjectByName("lidarTop");
+    this.dimmed = false;
+  }
+
+  /** Fade the robot when its position can't be trusted. */
+  #setDimmed(dimmed) {
+    if (dimmed === this.dimmed) return;
+    this.dimmed = dimmed;
+    this.body.traverse((o) => {
+      if (!o.material) return;
+      o.material.transparent = dimmed;
+      o.material.opacity = dimmed ? 0.3 : 1;
+      o.material.needsUpdate = true;
+    });
+    this.label.material.opacity = dimmed ? 0.5 : 1;
   }
 
   /** Called with a status object from the server. */
   update(status) {
     this.ring.material.color.setHex(STATE_COLORS[status.state] ?? STATE_COLORS.stale);
+    this.#setDimmed(UNSEEN.has(status.state));
     if (!status.pose) return;
     const yaw = THREE.MathUtils.degToRad(status.pose.heading);
     this.target = { x: status.pose.x, y: status.pose.y, yaw };
@@ -60,7 +79,7 @@ export class RobotView {
 
     this.group.position.copy(rosToThree(this.current.x, this.current.y));
     this.body.rotation.y = this.current.yaw;
-    if (this.spin) this.spin.rotation.y += dt * 6;
+    if (this.spin && !this.dimmed) this.spin.rotation.y += dt * 6;
 
     this.#extendTrail();
   }

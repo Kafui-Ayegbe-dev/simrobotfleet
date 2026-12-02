@@ -6,12 +6,13 @@ import { rosToThree, textSprite } from "./scene.js";
 export const MISSION_COLORS = {
   queued: 0xc9d1d9,
   active: 0x4c9aff,
+  retrying: 0xd29922,
   succeeded: 0x3fb950,
   failed: 0xf85149,
   cancelled: 0x6e7681,
 };
 
-const OPEN = new Set(["queued", "active"]);
+const OPEN = new Set(["queued", "active", "retrying"]);
 const KEEP_FINISHED = 15; // finished markers kept on screen (oldest removed)
 
 export class MissionLayer {
@@ -42,7 +43,7 @@ export class MissionLayer {
   /** Missions for the HUD: active, then queued in order, then recent finished. */
   list() {
     const all = [...this.missions.values()].map((e) => e.mission);
-    const active = all.filter((m) => m.state === "active");
+    const active = all.filter((m) => m.state === "active" || m.state === "retrying");
     const queued = all.filter((m) => m.state === "queued").sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
     const done = all.filter((m) => !OPEN.has(m.state)).sort((a, b) => Date.parse(b.endedAt) - Date.parse(a.endedAt));
     return [...active, ...queued, ...done];
@@ -50,7 +51,7 @@ export class MissionLayer {
 
   activeFor(robotId) {
     for (const { mission } of this.missions.values()) {
-      if (mission.robotId === robotId && mission.state === "active") return mission;
+      if (mission.robotId === robotId && (mission.state === "active" || mission.state === "retrying")) return mission;
     }
     return null;
   }

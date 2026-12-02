@@ -41,9 +41,9 @@ test("success hands the robot to the next queued mission", async () => {
   assert.deepEqual(a.history.map((h) => h.state), ["queued", "active", "succeeded"]);
 });
 
-test("executor errors mark the mission failed with the reason", async () => {
+test("with retries off, an executor error fails the mission with the reason", async () => {
   const { executor, controls } = manualExecutor();
-  const m = new MissionManager({ robots: [fakeRobot()], executor });
+  const m = new MissionManager({ robots: [fakeRobot()], executor, maxAttempts: 1 });
   const a = m.create({ robotId: "r1", goal: { x: 1, y: 0 } });
   controls.get(a.id).reject(new Error("path blocked"));
   await tick();

@@ -9,10 +9,11 @@ import { MissionManager } from "../src/missions/MissionManager.js";
 import { TelemetryBuffer } from "../src/telemetry/TelemetryBuffer.js";
 import { createApp } from "../src/app.js";
 import { attachRealtime } from "../src/realtime/socket.js";
+import { FaultInjector } from "../src/faults/FaultInjector.js";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function startStack({ mockPort, executor } = {}) {
+export async function startStack({ mockPort, executor, managerOptions = {}, faultsEnabled = true } = {}) {
   const mock = startMockRosbridge(mockPort);
   const bridge = new RosBridge(`ws://localhost:${mockPort}`, { reconnectMs: 100 });
   bridge.connect();
@@ -21,9 +22,10 @@ export async function startStack({ mockPort, executor } = {}) {
   const robot = new Robot("tb3_0", bridge);
   const robots = [robot];
   const telemetry = new TelemetryBuffer({ robots });
-  const missions = new MissionManager({ robots, ...(executor && { executor }) });
+  const missions = new MissionManager({ robots, ...(executor && { executor }), ...managerOptions });
+  const faults = new FaultInjector({ bridge, robots });
 
-  const server = http.createServer(createApp({ bridge, robots, missions, telemetry }));
+  const server = http.createServer(createApp({ bridge, robots, missions, telemetry, faults, faultsEnabled }));
   const realtime = attachRealtime(server, { robots, missions });
   server.listen(0);
   await once(server, "listening");
@@ -43,13 +45,21 @@ export async function startStack({ mockPort, executor } = {}) {
   };
 
   async function stop() {
+    missions.dispose();
+    robot.dispose();
     bridge.removeAllListeners();
     bridge.connect = () => {}; // stop the reconnect loop
+    clearTimeout(bridge.reconnectTimer);
     bridge.ws?.terminate();
     realtime.close();
     server.close();
     await mock.close();
   }
 
-  return { base, robot, missions, telemetry, post, get, stop };
+  const del = async (path) => {
+    const res = await fetch(base + path, { method: "DELETE" });
+    return { status: res.status, body: await res.json() };
+  };
+
+  return { base, bridge, robot, missions, telemetry, faults, post, get, del, stop };
 }

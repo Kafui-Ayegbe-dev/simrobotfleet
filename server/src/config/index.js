@@ -8,6 +8,10 @@ export const config = {
   // so set both to serve the viewer to a headset over your network.
   httpsKey: process.env.HTTPS_KEY,
   httpsCert: process.env.HTTPS_CERT,
+
+  // Fault testing (/faults): simulate connection drops, lost position and a
+  // stalled robot to see the system recover. On unless ROBOOPS_FAULTS=off.
+  faultsEnabled: process.env.ROBOOPS_FAULTS !== "off",
 };
 
 // TurtleBot3 Burger hardware limits
@@ -20,6 +24,8 @@ export const LIMITS = {
 export const ROBOT = {
   cmdRateHz: 10,       // republish rate for /cmd_vel while moving
   staleMs: 2000,       // no /odom for this long => state is "stale"
+  lostMs: 15_000,      // no /odom for this long => state is "lost"
+  watchdogMs: 500,     // a moving command not refreshed within this => send stop
 };
 
 // Goals must fall inside this square around the odom origin (metres).
@@ -30,6 +36,9 @@ export const WORLD = {
 
 export const MISSIONS = {
   keepFinished: 200,   // finished missions kept in memory (oldest dropped first)
+  maxAttempts: 3,      // 1 try + 2 retries before a mission fails for good
+  retryDelayMs: 1000,  // wait before retry 1; doubles for each further retry
+  holdCheckMs: 500,    // how often a held queue checks whether its robot is back
 };
 
 // Go-to-goal controller (see src/navigation/goToGoal.js)
@@ -45,7 +54,14 @@ export const NAVIGATION = {
   stuckMinProgress: 0.02,   // m
   timeoutFactor: 3,         // timeout = 3x the straight-line drive time...
   timeoutPaddingMs: 10_000, // ...plus 10 s
-  lostContactMs: 3000,      // fail if the robot is disconnected/stale this long
+  maxPoseAgeMs: 500,        // don't steer on a position older than this: pause instead
+  waitForRobotMs: 15_000,   // pause while the robot is unreachable; give up (robot lost) after this
+};
+
+// Fault testing limits (see src/faults/)
+export const FAULTS = {
+  minDurationMs: 500,
+  maxDurationMs: 30_000,
 };
 
 export const TELEMETRY = {

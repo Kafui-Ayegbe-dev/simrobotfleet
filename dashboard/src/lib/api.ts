@@ -1,6 +1,6 @@
 // Thin wrappers around the RoboOps REST API. Every call throws an Error with
 // the server's own message, so the UI can show it as-is.
-import type { Mission, RobotStatus, TelemetrySample } from "./types";
+import type { ActiveFault, FaultType, Mission, RobotStatus, TelemetrySample } from "./types";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -28,6 +28,11 @@ export const api = {
   move: (robotId: string, linear: number, angular: number, durationMs: number) =>
     post(`/robots/${robotId}/move`, { linear, angular, durationMs }),
   stop: (robotId: string) => post<{ stopped: boolean; cancelledMissions: string[] }>(`/robots/${robotId}/stop`),
+
+  faults: () => request<{ enabled: boolean; active: ActiveFault[] }>("/faults"),
+  injectFault: (type: FaultType, durationMs: number, robotId?: string) =>
+    post<ActiveFault>("/faults", { type, durationMs, robotId }),
+  clearFaults: () => request<{ active: ActiveFault[] }>("/faults", { method: "DELETE" }),
 
   telemetry: (robotId: string, sinceMs: number) =>
     request<{ samples: TelemetrySample[] }>(`/robots/${robotId}/telemetry?since=${Math.floor(sinceMs)}`).then(

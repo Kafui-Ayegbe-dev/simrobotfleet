@@ -21,6 +21,7 @@ Each layer only depends on the layers below it.
 | API | `src/api/` | HTTP routes, request validation, response formatting. No ROS knowledge. |
 | Realtime | `src/realtime/` | Socket.IO: broadcasts `robots:status` (an array, ready for a fleet) and mission events to clients. |
 | Missions | `src/missions/` | `MissionManager`: per-robot FIFO queue, lifecycle (`queued → active → succeeded/failed/cancelled`), emits `update`. |
+| Faults | `src/faults/` | `FaultInjector`: simulated link outages (in `RosBridge`), lost position and stalls (in `Robot`), behind `/faults`. |
 | Navigation | `src/navigation/` | Go-to-goal controller, plugged into `MissionManager` as its executor. Streams velocity commands at 10 Hz and decides success or failure. |
 | Telemetry | `src/telemetry/` | `TelemetryBuffer`: fixed-size ring buffer of poses per robot, sampled at 5 Hz from the robot's `odom` events. |
 | Domain | `src/robots/` | `Robot`: commands, state machine (`idle` / `moving` / `stale` / `disconnected`), latest pose. |
@@ -33,7 +34,6 @@ Each layer only depends on the layers below it.
 
 | Milestone | Lands in |
 |---|---|
-| 5: Failure handling | `src/robots/` and `src/missions/` |
 | 6: Multiple robots | `src/robots/RobotRegistry.js`, namespaced sims in `sim/launch/` |
 
 ## Viewer coordinates
@@ -65,3 +65,16 @@ The server passes in `createGoToGoalExecutor()` from `src/navigation/goToGoal.js
 | `src/components/` | `EStop`, `RobotPanel` (status + drive pad), `SendForm`, `MissionTable`, `TelemetryCharts` / `LineChart` (plain SVG, no chart library) |
 
 "Distance to goal" is worked out in the browser: for each telemetry sample, find the mission that was active at that moment and measure from the robot to its goal.
+
+## Failure handling: who does what
+
+| Problem | Handled by | Response |
+|---|---|---|
+| Attempt fails (timeout, no progress) | `MissionManager` | `retrying` with backoff, up to `maxAttempts`, each reason kept in history |
+| Robot unreachable mid-mission | `goToGoal` | Pause (phase "waiting for robot"), freeze timers, resume. After 15 s: non-retryable failure |
+| Robot offline when a mission is due | `MissionManager` | Hold the queue (`onHold`), re-check every 0.5 s, start when ready |
+| Commands stop flowing | `Robot` watchdog | Send stop after 0.5 s |
+| Link drops during a manual move | `Robot` | Cancel the move. Send stop on reconnect |
+| Server or bridge dies completely | `cmd_vel_watchdog` (ROS, in the sim) | Stop the robot after 0.5 s without commands |
+
+Executors can mark an error `retryable = false`; the executor context also gets `setPhase(text)` for progress notes that clients display.

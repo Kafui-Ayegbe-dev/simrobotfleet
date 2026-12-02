@@ -9,6 +9,7 @@ import { prettyJson } from "./api/middleware/prettyJson.js";
 import { healthRoutes } from "./api/routes/health.js";
 import { robotRoutes } from "./api/routes/robot.js";
 import { missionRoutes } from "./api/routes/missions.js";
+import { faultRoutes } from "./api/routes/faults.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const VIEWER_DIR = path.resolve(here, "../../viewer");
@@ -16,7 +17,7 @@ const DASHBOARD_DIR = path.resolve(here, "../../dashboard/dist");
 // three.js is served from node_modules, so the viewer needs no CDN or build step
 const THREE_DIR = path.resolve(path.dirname(createRequire(import.meta.url).resolve("three")), "..");
 
-export function createApp({ bridge, robots, missions, telemetry }) {
+export function createApp({ bridge, robots, missions, telemetry, faults, faultsEnabled = false }) {
   const app = express();
   app.use(express.json());
   app.use(prettyJson);
@@ -45,6 +46,7 @@ export function createApp({ bridge, robots, missions, telemetry }) {
   app.use("/robot", (req, _res, next) => { req.robot = defaultRobot; next(); }, oneRobot);
 
   app.use("/missions", missionRoutes({ missions, defaultRobotId: defaultRobot.id }));
+  app.use("/faults", faultRoutes({ faults, enabled: Boolean(faults && faultsEnabled), defaultRobotId: defaultRobot.id }));
 
   // 3D / VR viewer
   app.use("/viewer", express.static(VIEWER_DIR));

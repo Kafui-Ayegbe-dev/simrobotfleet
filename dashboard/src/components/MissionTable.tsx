@@ -9,6 +9,7 @@ type Filter = "open" | "finished" | "all";
 const STATE_TEXT: Record<Mission["state"], string> = {
   queued: "Queued",
   active: "Active",
+  retrying: "Retrying",
   succeeded: "Succeeded",
   failed: "Failed",
   cancelled: "Cancelled",
@@ -101,10 +102,14 @@ export function MissionTable({ missions }: { missions: Mission[] }) {
                     </td>
                     <td className="num">{m.goal.x.toFixed(2)}, {m.goal.y.toFixed(2)}</td>
                     <td>
-                      <span className={`badge badge--${m.state}`}>
-                        {STATE_TEXT[m.state]}
+                      <span className={`badge badge--${m.onHold ? "hold" : m.state}`}>
+                        {m.onHold ? "On hold" : STATE_TEXT[m.state]}
                         {m.state === "queued" && m.queuePosition ? ` · #${m.queuePosition}` : ""}
                       </span>
+                      {m.phase && <span className="row__note">{m.phase}</span>}
+                      {!m.phase && m.attempt > 1 && (
+                        <span className="row__note">attempt {m.attempt} of {m.maxAttempts}</span>
+                      )}
                     </td>
                     <td className="num">{time(m.startedAt)}</td>
                     <td className="num">{duration(m)}</td>
@@ -120,11 +125,13 @@ export function MissionTable({ missions }: { missions: Mission[] }) {
                     <tr className="row__detail">
                       <td colSpan={6}>
                         {m.error && <p className="row__error">Failed: {m.error}</p>}
+                        {m.onHold && <p className="muted row__hold">Waiting for {m.robotId} to come back online.</p>}
                         <ol className="history">
                           {m.history.map((h, i) => (
                             <li key={i}>
                               <span className={`badge badge--${h.state}`}>{STATE_TEXT[h.state]}</span>
                               <span className="num">{time(h.at)}</span>
+                              {h.error && h.state === "retrying" && <span className="history__why">{h.error}</span>}
                             </li>
                           ))}
                         </ol>
