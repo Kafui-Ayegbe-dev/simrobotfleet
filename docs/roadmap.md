@@ -12,7 +12,7 @@ Guiding principle: get the core working quickly, then improve incrementally. No 
   - [x] `/robots/:id` routes (plus `/robot` alias), emergency stop
   - [x] Goal markers, mission list and double-click-to-send in the viewer
   - [x] Go-to-goal navigation, plugged into the mission system: queued missions run back to back
-- [ ] **4. Real-time dashboard**: React + TypeScript view of position, status and mission progress
+- [x] **4. Real-time dashboard**: React + TypeScript control panel with e-stop, drive pad, send-to-point, mission table, telemetry charts and the embedded 3D view
 - [ ] **5. Failure handling**: command timeouts, disconnections, failed missions, recovery
 - [ ] **6. Multiple robots**: mission assignment, coordination, scheduling
 - [ ] **7. Polish and publish**: architecture write-up, demo video, LinkedIn

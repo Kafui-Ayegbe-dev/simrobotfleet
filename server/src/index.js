@@ -39,6 +39,7 @@ attachRealtime(server, { robots, missions });
 server.listen(config.port, () => {
   const scheme = useHttps ? "https" : "http";
   console.log(`RoboOps server on ${scheme}://localhost:${config.port}`);
+  console.log(`Dashboard:       ${scheme}://localhost:${config.port}/dashboard/`);
   console.log(`Viewer:          ${scheme}://localhost:${config.port}/viewer/`);
   for (const ip of lanAddresses()) console.log(`On your network: ${scheme}://${ip}:${config.port}/viewer/`);
 });

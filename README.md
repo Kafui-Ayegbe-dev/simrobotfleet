@@ -1,6 +1,6 @@
 # RoboOps
 
-Robot fleet management with Node.js + ROS 2. It drives a simulated TurtleBot3 over HTTP, sends it on autonomous missions (it navigates to each goal by itself, one after another), and shows everything live in a 3D viewer with VR support built in. See [docs/roadmap.md](docs/roadmap.md) for what's next and [docs/architecture.md](docs/architecture.md) for how it fits together.
+Robot fleet management with Node.js + ROS 2. It drives a simulated TurtleBot3 over HTTP, sends it on autonomous missions (it navigates to each goal by itself, one after another), and shows everything live in an operator dashboard and a 3D viewer with VR support built in. See [docs/roadmap.md](docs/roadmap.md) for what's next and [docs/architecture.md](docs/architecture.md) for how it fits together.
 
 Runs on Apple Silicon. It uses `turtlebot3_fake_node` (a kinematic sim) because Gazebo doesn't run on ARM64.
 
@@ -10,6 +10,7 @@ Runs on Apple Silicon. It uses `turtlebot3_fake_node` (a kinematic sim) because 
 roboops/
 ├── docker-compose.yml          # runs the sim container
 ├── docs/                       # architecture + roadmap
+├── dashboard/                  # operator dashboard (React + TypeScript, Vite)
 ├── viewer/                     # 3D / WebXR viewer (Three.js, served by the server)
 ├── sim/                        # ROS 2 side (runs in Docker)
 │   ├── docker/Dockerfile
@@ -38,14 +39,17 @@ Requires Docker Desktop and Node 18+.
 ```bash
 docker compose build          # bakes ROS packages into the image
 cd server && npm install
+cd ../dashboard && npm install && npm run build   # builds the dashboard the server serves
 ```
+
+Rebuild the dashboard (`npm run build` in `dashboard/`) after pulling changes to it.
 
 ## Run
 
 1. Start the container with `docker compose up -d`.
 2. **Start the sim**: open http://localhost:6080, open a terminal in that desktop, and run `start-sim`.
 3. **Start the server** in a Mac terminal with `cd server && npm start`. Expect `[rosbridge] connected`.
-4. **Open the viewer** at http://localhost:3000/viewer/ and **double-click the floor**. The robot drives itself there.
+4. **Open the dashboard** at http://localhost:3000/dashboard/. Send the robot to a point, or **double-click the floor** in the 3D view, and it drives itself there. (The viewer on its own is at http://localhost:3000/viewer/.)
 5. **Or use the API** from a second Mac terminal tab:
 
 ```bash
@@ -60,6 +64,21 @@ curl -X POST localhost:3000/robots/tb3_0/stop           # emergency stop (also c
 ```
 
 Stop everything with `docker compose down`.
+
+## Dashboard
+
+http://localhost:3000/dashboard/ is the control panel for operating the robot:
+
+- **Emergency stop** (top right): halts the robot and cancels its active and queued missions
+- **Robot panel:** live state, position, heading and speed, the running mission, and a drive pad for short manual moves (paused while a mission runs)
+- **Send to a point:** enter x and y, or return to origin
+- **Missions:** open / finished / all, with cancel buttons. Click a mission ID to see its state history and any failure reason
+- **Last 2 minutes:** speed, and distance to the current goal, from the telemetry history. Hover for exact values
+- **3D view:** the viewer, embedded
+
+It follows your system's light or dark mode and works down to phone width.
+
+**Working on the dashboard itself:** run `npm run dev` in `dashboard/` and open http://localhost:5173/dashboard/. It reloads as you edit and passes API calls to the server on :3000, so keep `npm start` running too.
 
 ## 3D viewer and VR
 
@@ -98,7 +117,8 @@ In VR, the robot area appears about 1 m in front of you at real scale, with a fl
 | GET | `/missions` | | All missions, newest first. Filters: `?state=` and `?robotId=` |
 | GET | `/missions/:id` | | One mission, with its state history (and `queuePosition` if queued) |
 | POST | `/missions/:id/cancel` | | Cancel a queued or active mission. 409 if it's already finished |
-| GET | `/viewer/` | | 3D / VR viewer |
+| GET | `/dashboard/` | | Operator dashboard (after `npm run build` in `dashboard/`) |
+| GET | `/viewer/` | | 3D / VR viewer. `?embed=1` hides its own HUD (used by the dashboard) |
 | WS | `/socket.io` | | `robots:status` (array, ~10 Hz), `missions:snapshot` (on connect), `missions:update` (on every change) |
 
 ## Missions
@@ -134,6 +154,7 @@ Missions and telemetry are kept in memory, so they reset when the server restart
 ```bash
 cd server
 npm test          # automated API tests against the mock bridge (no Docker needed)
+cd ../dashboard && npm run typecheck   # TypeScript check for the dashboard
 npm run mock      # or run the mock manually, then `npm start` in another tab
 ```
 

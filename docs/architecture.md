@@ -9,6 +9,7 @@ Two processes:
 
 - **Sim** (Docker, `sim/`): ROS 2 Humble with `turtlebot3_fake_node`, `robot_state_publisher`, rosbridge and RViz. It runs on Apple Silicon, where Gazebo doesn't.
 - **Server** (on the host, `server/`): a Node.js backend that speaks the rosbridge JSON protocol, exposes a REST API, pushes live status over Socket.IO and serves the viewer.
+- **Dashboard** (`dashboard/`): a React + TypeScript app built with Vite. The server serves the build at `/dashboard/`. It uses the same REST API and Socket.IO events as everything else, and embeds the viewer in a frame (`/viewer/?embed=1`).
 - **Viewer** (`viewer/`): a plain Three.js + WebXR page with no build step. three.js is served from the server's `node_modules`. It works as a normal 3D view on desktop and as an immersive view in a headset.
 
 ## Server layers
@@ -32,7 +33,6 @@ Each layer only depends on the layers below it.
 
 | Milestone | Lands in |
 |---|---|
-| 4: Dashboard | `dashboard/` (React + TypeScript) at the repo root, which can embed the 3D view from `viewer/` |
 | 5: Failure handling | `src/robots/` and `src/missions/` |
 | 6: Multiple robots | `src/robots/RobotRegistry.js`, namespaced sims in `sim/launch/` |
 
@@ -54,3 +54,14 @@ executor(mission, { robot, signal }) -> Promise
 The server passes in `createGoToGoalExecutor()` from `src/navigation/goToGoal.js`. (`MissionManager`'s built-in default just waits until cancelled, which tests use.) A smarter planner later, for example one with obstacle avoidance, would be another executor, and nothing else would need to change.
 
 **Who controls `/cmd_vel`:** while a mission runs, the navigation loop owns the robot. Manual `/move` returns 409, and `/stop` acts as an emergency stop that cancels the robot's missions.
+
+## Dashboard structure
+
+| File | Job |
+|---|---|
+| `src/lib/useLive.ts` | Socket.IO connection: robot statuses (~10 Hz) and missions (loaded over REST, then kept current from events) |
+| `src/lib/useTelemetry.ts` | Loads the last 2 minutes from `/robots/:id/telemetry`, then polls for new samples every second |
+| `src/lib/api.ts` | REST calls; errors carry the server's own message |
+| `src/components/` | `EStop`, `RobotPanel` (status + drive pad), `SendForm`, `MissionTable`, `TelemetryCharts` / `LineChart` (plain SVG, no chart library) |
+
+"Distance to goal" is worked out in the browser: for each telemetry sample, find the mission that was active at that moment and measure from the robot to its goal.

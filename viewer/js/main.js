@@ -9,6 +9,10 @@ import { renderRobots, renderMissions, setConnection, toast } from "./hud.js";
 import { VRPanel } from "./vrPanel.js";
 import { MissionLayer } from "./missions.js";
 
+// ?embed=1 is used when the dashboard shows the viewer in a frame: the
+// dashboard has its own status panels, so hide the HUD and hint here.
+if (new URLSearchParams(location.search).has("embed")) document.body.classList.add("embed");
+
 // ---------- Renderer, scene, camera ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));

@@ -168,3 +168,8 @@ canvas { display: block; }
 }
 .toast--show { opacity: 1; transform: translate(-50%, 0); }
 .toast--error { border-color: var(--off); }
+
+/* ---------- Embedded in the dashboard ---------- */
+.embed .hud,
+.embed .hint { display: none; }
+.embed .toast { top: 10px; }

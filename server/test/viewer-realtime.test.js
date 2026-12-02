@@ -24,6 +24,13 @@ test("viewer page and three.js are served", async () => {
   assert.equal(root.status, 302);
 });
 
+test("dashboard is served, or explains how to build it", async () => {
+  const res = await fetch(`${base}/dashboard/`);
+  assert.ok([200, 503].includes(res.status), `unexpected status ${res.status}`);
+  assert.match(res.headers.get("content-type"), /html/);
+  if (res.status === 503) assert.match(await res.text(), /npm run build/);
+});
+
 test("pushes robot status over Socket.IO, including movement", async () => {
   const client = io(base, { transports: ["websocket"] });
   const updates = [];
