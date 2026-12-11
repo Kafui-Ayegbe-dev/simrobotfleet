@@ -68,7 +68,11 @@ test("mission changes are pushed over Socket.IO", async () => {
   const updates = [];
   let snapshot = null;
   client.on("missions:snapshot", (list) => { snapshot = list; });
-  client.on("missions:update", (m) => updates.push(`${m.id}:${m.state}`));
+  // Record state changes only (an auto mission also sends an "assigned" update)
+  client.on("missions:update", (m) => {
+    const key = `${m.id}:${m.state}`;
+    if (updates.at(-1) !== key) updates.push(key);
+  });
   try {
     await sleep(200);
     assert.ok(Array.isArray(snapshot));

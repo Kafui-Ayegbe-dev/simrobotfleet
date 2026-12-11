@@ -10,17 +10,24 @@ import { TelemetryBuffer } from "../src/telemetry/TelemetryBuffer.js";
 import { createApp } from "../src/app.js";
 import { attachRealtime } from "../src/realtime/socket.js";
 import { FaultInjector } from "../src/faults/FaultInjector.js";
+import { fleetConfig } from "../src/config/index.js";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function startStack({ mockPort, executor, managerOptions = {}, faultsEnabled = true } = {}) {
+/**
+ * fleet: number of robots. Leave out for the original single robot (tb3_0, no
+ * namespace); give a number for tb3_0..tb3_{n-1} with namespaces and spawn offsets.
+ */
+export async function startStack({ mockPort, executor, managerOptions = {}, faultsEnabled = true, fleet } = {}) {
   const mock = startMockRosbridge(mockPort);
   const bridge = new RosBridge(`ws://localhost:${mockPort}`, { reconnectMs: 100 });
   bridge.connect();
   await once(bridge, "connected");
 
-  const robot = new Robot("tb3_0", bridge);
-  const robots = [robot];
+  const robots = fleet
+    ? fleetConfig(fleet).map(({ id, ...opts }) => new Robot(id, bridge, opts))
+    : [new Robot("tb3_0", bridge)];
+  const robot = robots[0];
   const telemetry = new TelemetryBuffer({ robots });
   const missions = new MissionManager({ robots, ...(executor && { executor }), ...managerOptions });
   const faults = new FaultInjector({ bridge, robots });
@@ -46,7 +53,7 @@ export async function startStack({ mockPort, executor, managerOptions = {}, faul
 
   async function stop() {
     missions.dispose();
-    robot.dispose();
+    for (const r of robots) r.dispose();
     bridge.removeAllListeners();
     bridge.connect = () => {}; // stop the reconnect loop
     clearTimeout(bridge.reconnectTimer);
@@ -61,5 +68,5 @@ export async function startStack({ mockPort, executor, managerOptions = {}, faul
     return { status: res.status, body: await res.json() };
   };
 
-  return { base, bridge, robot, missions, telemetry, faults, post, get, del, stop };
+  return { base, bridge, robot, robots, missions, telemetry, faults, post, get, del, stop };
 }

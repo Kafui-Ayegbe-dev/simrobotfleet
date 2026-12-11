@@ -81,8 +81,8 @@ test("manual move is refused while a mission is running", async () => {
 });
 
 test("stop is an emergency stop: halts the robot and cancels all its missions", async () => {
-  const a = await (await s.post("/missions", { x: -1.5, y: 1 })).json();
-  const b = await (await s.post("/missions", { x: 1, y: 1 })).json();
+  const a = await (await s.post("/missions", { robotId: "tb3_0", x: -1.5, y: 1 })).json();
+  const b = await (await s.post("/missions", { robotId: "tb3_0", x: 1, y: 1 })).json();
   await sleep(300); // let it start driving
 
   const res = await (await s.post("/robots/tb3_0/stop")).json();

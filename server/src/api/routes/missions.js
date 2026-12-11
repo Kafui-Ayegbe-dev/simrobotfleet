@@ -2,13 +2,14 @@ import { Router } from "express";
 import { MissionError, serializeMission } from "../../missions/MissionManager.js";
 import { validateCreateMission, validateMissionQuery } from "../validators/mission.js";
 
-export function missionRoutes({ missions, defaultRobotId }) {
+export function missionRoutes({ missions }) {
   const router = Router();
   const toJson = (m) => serializeMission(m, missions);
 
-  // Create a "go to (x, y)" mission. robotId defaults to the only robot for now.
+  // Create a "go to (x, y)" mission. With robotId it's pinned to that robot;
+  // without, the dispatcher assigns the nearest free robot.
   router.post("/", (req, res, next) => {
-    const { value, errors } = validateCreateMission(req.body, { defaultRobotId });
+    const { value, errors } = validateCreateMission(req.body);
     if (errors) return res.status(400).json({ errors });
     try {
       res.status(201).json(toJson(missions.create(value)));

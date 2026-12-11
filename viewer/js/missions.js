@@ -1,7 +1,7 @@
 // Mission goals in the 3D scene: a marker per goal, coloured by state, and a
 // dashed line from each robot to its active goal.
 import * as THREE from "three";
-import { rosToThree, textSprite } from "./scene.js";
+import { rosToThree, textSprite, robotColor } from "./scene.js";
 
 export const MISSION_COLORS = {
   queued: 0xc9d1d9,
@@ -20,6 +20,12 @@ export class MissionLayer {
     this.world = world;
     this.missions = new Map(); // id -> { mission, marker }
     this.paths = new Map();    // robotId -> dashed line
+    this.robotColors = new Map(); // robotId -> colour
+  }
+
+  /** Learn each robot's colour from its status. */
+  setRobotColors(statuses) {
+    for (const s of statuses) this.robotColors.set(s.id, robotColor(s.colorIndex));
   }
 
   /** Replace all open missions (sent by the server on connect). */
@@ -34,6 +40,11 @@ export class MissionLayer {
       entry = { mission: m, marker: buildMarker(m) };
       this.world.add(entry.marker);
       this.missions.set(m.id, entry);
+    }
+    // Label shows who took it, in that robot's colour, once it's assigned
+    if (entry.labelFor !== m.robotId) {
+      setMarkerLabel(entry.marker, m, this.robotColors.get(m.robotId));
+      entry.labelFor = m.robotId;
     }
     entry.mission = m;
     setMarkerState(entry.marker, m.state);
@@ -71,7 +82,7 @@ export class MissionLayer {
         continue;
       }
       if (!line) {
-        line = buildPathLine();
+        line = buildPathLine(this.robotColors.get(robotId));
         this.world.add(line);
         this.paths.set(robotId, line);
       }
@@ -122,11 +133,23 @@ function buildMarker(m) {
   const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 0.035), mat());
   flag.position.set(0.03, 0.2, 0);
 
-  const label = textSprite(m.id, 0xc9d1d9, new THREE.Vector3(0, 0.26, 0), 0.035);
-
-  g.add(ring, dot, pole, flag, label);
-  g.userData = { ring, parts: [ring, dot, pole, flag], label };
+  g.add(ring, dot, pole, flag);
+  g.userData = { ring, parts: [ring, dot, pole, flag], label: null };
   return g;
+}
+
+function setMarkerLabel(marker, m, color) {
+  const old = marker.userData.label;
+  if (old) {
+    marker.remove(old);
+    old.material.map?.dispose();
+    old.material.dispose();
+  }
+  const text = m.robotId ? `${m.id} · ${m.robotId}` : m.id;
+  const label = textSprite(text, m.robotId ? (color ?? 0xc9d1d9) : 0xc9d1d9, new THREE.Vector3(0, 0.26, 0), 0.035);
+  marker.add(label);
+  marker.userData.label = label;
+  label.material.opacity = OPEN.has(m.state) ? 1 : 0.45;
 }
 
 function setMarkerState(marker, state) {
@@ -136,15 +159,15 @@ function setMarkerState(marker, state) {
     p.material.color.setHex(color);
     p.material.opacity = opacity;
   }
-  marker.userData.label.material.opacity = OPEN.has(state) ? 1 : 0.45;
+  if (marker.userData.label) marker.userData.label.material.opacity = OPEN.has(state) ? 1 : 0.45;
 }
 
-function buildPathLine() {
+function buildPathLine(color = MISSION_COLORS.active) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3));
   const line = new THREE.Line(
     geo,
-    new THREE.LineDashedMaterial({ color: MISSION_COLORS.active, dashSize: 0.04, gapSize: 0.03, transparent: true, opacity: 0.8 })
+    new THREE.LineDashedMaterial({ color, dashSize: 0.04, gapSize: 0.03, transparent: true, opacity: 0.8 })
   );
   line.frustumCulled = false;
   return line;

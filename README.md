@@ -1,6 +1,6 @@
 # RoboOps
 
-Robot fleet management with Node.js + ROS 2. It drives a simulated TurtleBot3 over HTTP, sends it on autonomous missions (it navigates to each goal by itself, one after another), recovers from failures (retries, riding out connection drops, holding work while a robot is offline), and shows everything live in an operator dashboard and a 3D viewer with VR support built in. See [docs/roadmap.md](docs/roadmap.md) for what's next and [docs/architecture.md](docs/architecture.md) for how it fits together.
+Robot fleet management with Node.js + ROS 2. It runs a fleet of simulated TurtleBot3s: missions are assigned to the nearest free robot, each robot navigates to its goals by itself while giving way to the others, the system recovers from failures (retries, riding out connection drops, holding work while a robot is offline), and shows everything live in an operator dashboard and a 3D viewer with VR support built in. See [docs/roadmap.md](docs/roadmap.md) for what's next and [docs/architecture.md](docs/architecture.md) for how it fits together.
 
 Runs on Apple Silicon. It uses `turtlebot3_fake_node` (a kinematic sim) because Gazebo doesn't run on ARM64.
 
@@ -15,7 +15,7 @@ roboops/
 ├── sim/                        # ROS 2 side (runs in Docker)
 │   ├── docker/Dockerfile
 │   ├── launch/roboops_sim.launch.py
-│   └── scripts/cmd_vel_watchdog.py   # robot-side safety stop
+│   └── scripts/cmd_vel_watchdog.py   # robot-side safety stop (one per robot)
 └── server/                     # Node.js backend (runs on your Mac)
     ├── src/
     │   ├── index.js            # entry point
@@ -49,32 +49,52 @@ Rebuild the dashboard (`npm run build` in `dashboard/`) after pulling changes to
 ## Run
 
 1. Start the container with `docker compose up -d`.
-2. **Start the sim**: open http://localhost:6080, open a terminal in that desktop, and run `start-sim`.
-3. **Start the server** in a Mac terminal with `cd server && npm start`. Expect `[rosbridge] connected`.
-4. **Open the dashboard** at http://localhost:3000/dashboard/. Send the robot to a point, or **double-click the floor** in the 3D view, and it drives itself there. (The viewer on its own is at http://localhost:3000/viewer/.)
+2. **Start the sim**: open http://localhost:6080, open a terminal in that desktop, and run `start-sim`. That launches 3 robots (`start-sim robots:=1` for just one).
+3. **Start the server** in a Mac terminal with `cd server && npm start`. Expect `[fleet] tb3_0 (/tb3_0), tb3_1 (/tb3_1), tb3_2 (/tb3_2)` and `[rosbridge] connected`. If you started the sim with a different number of robots, use the same number here: `ROBOOPS_ROBOTS=1 npm start`.
+4. **Open the dashboard** at http://localhost:3000/dashboard/. Send a robot to a point, or **double-click the floor** in the 3D view, and the nearest free robot drives itself there. (The viewer on its own is at http://localhost:3000/viewer/.)
 5. **Or use the API** from a second Mac terminal tab:
 
 ```bash
-curl -X POST localhost:3000/missions -H 'Content-Type: application/json' -d '{"x":1,"y":0.5}'   # go to a point
+curl -X POST localhost:3000/missions -H 'Content-Type: application/json' -d '{"x":1,"y":0.5}'                    # nearest free robot
+curl -X POST localhost:3000/missions -H 'Content-Type: application/json' -d '{"x":1,"y":0.5,"robotId":"tb3_2"}'   # a specific robot
+curl localhost:3000/robots
 curl localhost:3000/robots/tb3_0/status
 
 curl -X POST localhost:3000/robots/tb3_0/move \
   -H 'Content-Type: application/json' \
   -d '{"linear":0.2,"angular":0,"durationMs":2000}'     # manual drive: forward ~0.4 m
 
-curl -X POST localhost:3000/robots/tb3_0/stop           # emergency stop (also cancels missions)
+curl -X POST localhost:3000/robots/tb3_0/stop           # stop one robot (cancels its missions)
+curl -X POST localhost:3000/fleet/stop                  # emergency stop: every robot, every mission
 ```
 
 Stop everything with `docker compose down`.
+
+## The fleet
+
+The sim runs several TurtleBots (3 by default), each in its own namespace: `/tb3_0`, `/tb3_1`, `/tb3_2`.
+
+- **One shared map:** every `turtlebot3_fake_node` starts at (0, 0) of its own odometry frame, so the server places each robot on a shared map with a spawn offset (tb3_0 at (0, 0), tb3_1 at (0, 1.2), tb3_2 at (0, −1.2)). All positions, goals and the viewer use map coordinates.
+- **Dispatching:** a mission without `robotId` goes into the fleet queue. The dispatcher gives the oldest waiting mission to the nearest free robot (connected, reporting its position, nothing running or queued). With `robotId`, a mission is pinned to that robot's own queue.
+- **Giving way:** robots only react to other robots within 0.6 m in front of them.
+  1. **Right of way:** when two robots on missions meet, the lower-ranked one waits (tb3_0 outranks tb3_1, which outranks tb3_2). Shown as "giving way to tb3_1".
+  2. **Going around:** a robot with another robot on its path to the goal (one that's waiting, or parked) drives around it, passing on its right. Shown as "going around tb3_2".
+
+  Time spent waiting or going around doesn't count as being stuck. If it goes on for 30 s (say, a parked robot sitting on the goal), the attempt fails as "blocked by tb3_x".
+- **Stopping:** the dashboard's red button calls `/fleet/stop`, which halts every robot and cancels every open mission. Each robot also has its own stop.
+- **Colours:** each robot has its own colour (trail, name, the line to its goal) in the viewer and dashboard. Names are always shown too.
+
+This is simple local coordination, not a path planner. It works well for a handful of robots in open space, and a real deployment would use a planner such as Nav2 with a costmap.
 
 ## Dashboard
 
 http://localhost:3000/dashboard/ is the control panel for operating the robot:
 
 - **Emergency stop** (top right): halts the robot and cancels its active and queued missions
-- **Robot panel:** live state, position, heading and speed, the running mission, and a drive pad for short manual moves (paused while a mission runs)
-- **Send to a point:** enter x and y, or return to origin
-- **Missions:** open / finished / all, with cancel buttons. Click a mission ID to see its state history and any failure reason
+- **Fleet:** every robot with its colour, state and current mission, and how many missions are waiting for a robot. Click one to show it in the panels below
+- **Robot panel:** the selected robot's live state, position, heading and speed, the running mission, a drive pad for short manual moves (paused while a mission runs), and a stop button for that robot
+- **Send to a point:** enter x and y, and pick "Nearest free robot" or a specific one
+- **Missions:** open / finished / all, with the robot doing each one and cancel buttons. Click a mission ID to see its history: when it was assigned and to whom, retries, and any failure reason
 - **Last 2 minutes:** speed, and distance to the current goal, from the telemetry history. Hover for exact values
 - **3D view:** the viewer, embedded
 
@@ -109,13 +129,14 @@ In VR, the robot area appears about 1 m in front of you at real scale, with a fl
 | Method | Path | Body | Notes |
 |---|---|---|---|
 | GET | `/health` | | Server and rosbridge connection |
-| GET | `/robots` | | All robots and their status |
+| GET | `/robots` | | All robots and their status (including `colorIndex`) |
+| POST | `/fleet/stop` | | **Fleet emergency stop:** halts every robot and cancels every open mission |
 | GET | `/robots/:id/status` | | `state` (`idle` / `moving` / `stale` / `disconnected`), pose (x, y, heading in degrees), velocity, and `mission` while one is running |
 | POST | `/robots/:id/move` | `{linear, angular, durationMs}` | Manual drive. Limits: ±0.22 m/s, ±2.84 rad/s, ≤10 s. Auto-stops at the end. **409 while a mission is running** |
 | POST | `/robots/:id/stop` | | **Emergency stop:** halts the robot and cancels its active and queued missions |
 | GET | `/robots/:id/telemetry` | | Recent pose history, oldest first. `?since=` (ISO or ms) and `?limit=` (1–3000). Sampled at 5 Hz, last 10 min kept |
 | | `/robot/...` | | Same as `/robots/tb3_0/...`, kept so older commands still work |
-| POST | `/missions` | `{x, y, robotId?}` | Go-to-goal mission. Goal within ±5 m. Starts if the robot is free, otherwise queues. `robotId` defaults to `tb3_0` |
+| POST | `/missions` | `{x, y, robotId?}` | Go-to-goal mission. Goal within ±5 m. Without `robotId`, the nearest free robot takes it (`assignment: "auto"`), or it waits in the fleet queue. With `robotId`, it's pinned to that robot's queue |
 | GET | `/missions` | | All missions, newest first. Filters: `?state=` and `?robotId=` |
 | GET | `/missions/:id` | | One mission, with its state history (and `queuePosition` if queued) |
 | POST | `/missions/:id/cancel` | | Cancel a queued or active mission. 409 if it's already finished |
@@ -198,7 +219,8 @@ npm run mock      # or run the mock manually, then `npm start` in another tab
 
 - **`ECONNREFUSED`**: rosbridge isn't up. Check that `start-sim` is running and that `docker ps` shows port 9090.
 - **`stale` state**: the bridge is connected but no `/odom` is arriving, so the fake node isn't running.
-- **Robot doesn't move in RViz**: set Fixed Frame to `odom`.
-- **Position reset to 0**: the sim was restarted. The fake node always starts at the origin.
+- **Some robots stay "No position"**: the server expects more robots than the sim is running. Start both with the same number (`start-sim robots:=3` and `ROBOOPS_ROBOTS=3`).
+- **RViz**: it's off by default now that the dashboard has the 3D view. `start-sim rviz:=true` opens it for tb3_0.
+- **Positions reset**: the sim was restarted, and each robot is back at its spawn point.
 - **Changed anything in `sim/`?** Run `docker compose build && docker compose up -d --force-recreate`.
 - **Mission stuck on "on hold"**: its robot isn't connected or reporting its position. Check that `start-sim` is running.

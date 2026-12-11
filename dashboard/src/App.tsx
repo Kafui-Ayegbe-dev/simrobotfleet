@@ -6,6 +6,7 @@ import { SendForm } from "./components/SendForm";
 import { MissionTable } from "./components/MissionTable";
 import { TelemetryCharts } from "./components/TelemetryCharts";
 import { FaultPanel } from "./components/FaultPanel";
+import { FleetStrip } from "./components/FleetStrip";
 import { isUnseen, type RobotStatus } from "./lib/types";
 
 function RobotAlert({ robot, held }: { robot: RobotStatus; held: number }) {
@@ -33,7 +34,6 @@ export function App() {
   const { connected, robots, missions } = useLive();
   const [selectedId, setSelectedId] = useState<string>();
   const robot = robots.find((r) => r.id === selectedId) ?? robots[0];
-  const held = missions.filter((m) => m.robotId === robot?.id && m.onHold).length;
 
   return (
     <div className="app">
@@ -45,19 +45,13 @@ export function App() {
           </span>
         </div>
 
-        {robots.length > 1 && (
-          <label className="picker">
-            <span className="sr-only">Robot</span>
-            <select value={robot?.id} onChange={(e) => setSelectedId(e.target.value)}>
-              {robots.map((r) => <option key={r.id} value={r.id}>{r.id}</option>)}
-            </select>
-          </label>
-        )}
 
-        <EStop robotId={robot?.id} disabled={!connected} />
+        <EStop disabled={!connected} />
       </header>
 
-      {robot && <RobotAlert robot={robot} held={held} />}
+      {robots.map((r) => (
+        <RobotAlert key={r.id} robot={r} held={missions.filter((m) => m.robotId === r.id && m.onHold).length} />
+      ))}
 
       <main className="layout">
         <section className="viewer" aria-label="3D view">
@@ -65,12 +59,15 @@ export function App() {
         </section>
 
         <div className="side">
+          {robots.length > 1 && (
+            <FleetStrip robots={robots} missions={missions} selectedId={robot?.id} onSelect={setSelectedId} />
+          )}
           <RobotPanel robot={robot} />
-          <SendForm robotId={robot?.id} />
+          <SendForm robots={robots} selectedId={robot?.id} />
           <FaultPanel robotId={robot?.id} />
         </div>
 
-        <MissionTable missions={missions} />
+        <MissionTable missions={missions} robots={robots} />
 
         <section className="panel telemetry" aria-labelledby="telemetry-title">
           <h2 id="telemetry-title" className="panel__title">Last 2 minutes</h2>

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api } from "../lib/api";
 import { useToasts } from "../lib/toasts";
 import type { RobotStatus } from "../lib/types";
+import { RobotDot } from "./RobotDot";
 
 const STATE_TEXT: Record<RobotStatus["state"], string> = {
   idle: "Idle",
@@ -37,6 +38,16 @@ export function RobotPanel({ robot }: { robot?: RobotStatus }) {
   const onMission = Boolean(robot.mission);
   const canDrive = robot.connected && robot.state !== "stale" && robot.state !== "lost" && !onMission;
 
+  async function stopRobot() {
+    try {
+      const r = await api.stop(robot!.id);
+      const n = r.cancelledMissions.length;
+      toast(`Stopped ${robot!.id}${n ? ` and cancelled its ${n} mission${n > 1 ? "s" : ""}` : ""}`);
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  }
+
   async function nudge(key: keyof typeof NUDGES) {
     const n = NUDGES[key];
     setSending(true);
@@ -52,8 +63,12 @@ export function RobotPanel({ robot }: { robot?: RobotStatus }) {
   return (
     <section className="panel robot" aria-labelledby="robot-name">
       <header className="robot__head">
-        <h2 id="robot-name" className="robot__name">{robot.id}</h2>
-        <span className={`state state--${robot.state}`}>{STATE_TEXT[robot.state]}</span>
+        <h2 id="robot-name" className="robot__name"><RobotDot index={robot.colorIndex} />{robot.id}</h2>
+        {robot.state === "idle" && onMission ? (
+          <span className="state state--stale">Waiting</span>
+        ) : (
+          <span className={`state state--${robot.state}`}>{STATE_TEXT[robot.state]}</span>
+        )}
       </header>
 
       <dl className="readout">
@@ -91,6 +106,9 @@ export function RobotPanel({ robot }: { robot?: RobotStatus }) {
               : "The robot isn't reporting its position, so driving is off."}
         </p>
       </div>
+      <button type="button" className="btn btn--small robot__stop" onClick={stopRobot} disabled={!robot.connected}>
+        Stop {robot.id}
+      </button>
     </section>
   );
 }

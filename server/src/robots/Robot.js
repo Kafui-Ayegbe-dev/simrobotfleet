@@ -12,6 +12,12 @@
 // - Reconnect: the first thing sent after the bridge reconnects is a stop,
 //   because the robot may still be executing the last command it got.
 //
+// MAP FRAME
+// /odom gives the pose in the robot's own odometry frame, which starts at
+// (0, 0) wherever the robot was switched on. `spawn` says where that origin sits
+// on the shared map, so every robot's `pose` is in the same map frame. Velocity
+// commands are in the robot's own body frame, so they need no conversion.
+//
 // FAULT TESTING (see src/faults/): stall() makes it ignore drive commands,
 // loseOdom() makes it drop incoming /odom, both for a set time.
 //
@@ -24,14 +30,17 @@ import { TYPES, twist, parseOdometry } from "../ros/messages.js";
 import { round, toHeadingDeg, iso } from "../utils/format.js";
 
 export class Robot extends EventEmitter {
-  constructor(id, bridge, { namespace = "" } = {}) {
+  constructor(id, bridge, { namespace = "", spawn = { x: 0, y: 0, yaw: 0 }, colorIndex = 0 } = {}) {
     super();
     this.id = id;
+    this.spawn = { x: spawn.x ?? 0, y: spawn.y ?? 0, yaw: spawn.yaw ?? 0 };
+    this.colorIndex = colorIndex;
     this.bridge = bridge;
     this.cmdTopic = `${namespace}/cmd_vel`;
     this.odomTopic = `${namespace}/odom`;
 
-    this.pose = null;       // { x, y, yaw }
+    this.pose = null;       // { x, y, yaw } on the shared map
+    this.odomPose = null;   // { x, y, yaw } in the robot's own odom frame
     this.velocity = null;   // { linear, angular } as reported by odom
     this.lastOdomAt = null;
     this.activeMove = null; // { linear, angular, endsAt, timer }  (timed /move)
@@ -43,7 +52,10 @@ export class Robot extends EventEmitter {
     bridge.advertise(this.cmdTopic, TYPES.twist);
     bridge.subscribe(this.odomTopic, TYPES.odometry, (msg) => {
       if (Date.now() < this.faults.odomLossUntil) return; // simulated sensor/link loss
-      Object.assign(this, parseOdometry(msg));
+      const { pose, velocity } = parseOdometry(msg);
+      this.odomPose = pose;
+      this.pose = this.#toMap(pose);
+      this.velocity = velocity;
       this.lastOdomAt = Date.now();
       this.emit("odom", { pose: this.pose, velocity: this.velocity, at: this.lastOdomAt });
     });
@@ -126,6 +138,13 @@ export class Robot extends EventEmitter {
 
   // ---------- Internals ----------
 
+  #toMap({ x, y, yaw }) {
+    const { x: sx, y: sy, yaw: syaw } = this.spawn;
+    const c = Math.cos(syaw);
+    const s = Math.sin(syaw);
+    return { x: sx + c * x - s * y, y: sy + s * x + c * y, yaw: yaw + syaw };
+  }
+
   #publish(linear, angular) {
     if (Date.now() < this.faults.stallUntil) linear = angular = 0;
     const ok = this.bridge.publish(this.cmdTopic, twist(linear, angular));
@@ -166,6 +185,7 @@ export class Robot extends EventEmitter {
   status() {
     const out = {
       id: this.id,
+      colorIndex: this.colorIndex,
       state: this.state,
       connected: this.bridge.connected,
       pose: this.pose && {

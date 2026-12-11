@@ -40,7 +40,7 @@ export function LineChart({ title, unit, points, windowMs, now, minMax = 0.1, di
 
   const values = points.filter((p) => p.v != null) as { t: number; v: number }[];
   const yMax = niceMax(Math.max(minMax, ...values.map((p) => p.v)));
-  const plotW = width - PAD.left - PAD.right;
+  const plotW = Math.max(0, width - PAD.left - PAD.right); // 0 until the container is measured
   const plotH = H - PAD.top - PAD.bottom;
   const x = (t: number) => PAD.left + ((t - (now - windowMs)) / windowMs) * plotW;
   const y = (v: number) => PAD.top + plotH - (v / yMax) * plotH;
@@ -81,7 +81,7 @@ export function LineChart({ title, unit, points, windowMs, now, minMax = 0.1, di
         <span className="chart__now">{latest ? `${latest.v.toFixed(digits)} ${unit}` : "–"}</span>
       </figcaption>
       <div ref={wrapRef} className="chart__plot">
-        <svg width={width || "100%"} height={H} role="img" aria-label={`${title}, last ${windowMs / 60000} minutes`}>
+        {width > 0 && <svg width={width} height={H} role="img" aria-label={`${title}, last ${windowMs / 60000} minutes`}>
           {yTicks.map((v) => (
             <g key={v}>
               <line className="chart__grid" x1={PAD.left} x2={width - PAD.right} y1={y(v)} y2={y(v)} />
@@ -117,8 +117,8 @@ export function LineChart({ title, unit, points, windowMs, now, minMax = 0.1, di
             onPointerMove={onMove}
             onPointerLeave={() => setHover(null)}
           />
-        </svg>
-        {hover?.v != null && (
+        </svg>}
+        {hover?.v != null && width > 0 && (
           <div
             className="chart__tip"
             style={{ left: Math.min(x(hover.t) + 10, width - 130), top: Math.max(0, y(hover.v) - 44) }}

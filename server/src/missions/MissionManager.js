@@ -1,5 +1,13 @@
-// Creates, queues and tracks missions. Each robot runs one mission at a time;
-// the rest wait in a first-in, first-out queue.
+// Creates, queues and tracks missions for a fleet. Each robot runs one mission
+// at a time; the rest wait in a first-in, first-out queue.
+//
+// ASSIGNMENT
+// - Pinned:  create({ robotId, goal }) goes straight into that robot's queue.
+// - Auto:    create({ goal }) goes into the fleet queue. The dispatcher hands
+//            the oldest auto mission to the nearest free robot (connected,
+//            reporting, nothing running or queued). It runs whenever a mission
+//            is created or finishes, and every DISPATCH.intervalMs to catch
+//            robots coming back online.
 //
 // Lifecycle:
 //   queued -> active -> succeeded | failed | cancelled
@@ -10,7 +18,8 @@
 // The manager doesn't know how to drive a robot. It hands the active mission
 // to an `executor`:
 //
-//   executor(mission, { robot, signal, setPhase }) -> Promise
+//   executor(mission, { robot, others, signal, setPhase }) -> Promise
+//     others         => the rest of the fleet (for avoiding them)
 //     resolve        => mission "succeeded"
 //     reject(err)    => attempt failed: retried, or "failed" once attempts run out
 //                       (err.retryable === false => fail straight away, no retry)
@@ -31,7 +40,7 @@
 // Events:
 //   "update" (mission)   whenever a mission is created or changes
 import { EventEmitter } from "node:events";
-import { MISSIONS } from "../config/index.js";
+import { MISSIONS, DISPATCH } from "../config/index.js";
 import { iso } from "../utils/format.js";
 
 export const FINAL_STATES = new Set(["succeeded", "failed", "cancelled"]);
@@ -64,6 +73,7 @@ export class MissionManager extends EventEmitter {
     maxAttempts = MISSIONS.maxAttempts,
     retryDelayMs = MISSIONS.retryDelayMs,
     holdCheckMs = MISSIONS.holdCheckMs,
+    dispatchMs = DISPATCH.intervalMs,
     isReady = defaultIsReady,
   }) {
     super();
@@ -79,17 +89,25 @@ export class MissionManager extends EventEmitter {
     this.queues = new Map();     // robotId -> [missionId, ...]
     this.active = new Map();     // robotId -> { id, controller }
     this.held = new Map();       // robotId -> timer, while waiting for the robot to come back
+    this.fleetQueue = [];        // auto missions waiting for a robot: [missionId, ...]
     this.seq = 0;
+
+    this.dispatchTimer = setInterval(() => this.#dispatch(), dispatchMs);
+    this.dispatchTimer.unref?.();
   }
 
-  /** Queue a "go to (x, y)" mission. Starts immediately if the robot is free and ready. */
+  /**
+   * Queue a "go to (x, y)" mission. With robotId it's pinned to that robot;
+   * without, the dispatcher picks the nearest free robot.
+   */
   create({ robotId, goal }) {
-    if (!this.robots.has(robotId)) throw new MissionError(`Unknown robot "${robotId}"`, 404);
+    if (robotId != null && !this.robots.has(robotId)) throw new MissionError(`Unknown robot "${robotId}"`, 404);
 
     const now = Date.now();
     const mission = {
       id: `m-${String(++this.seq).padStart(4, "0")}`,
-      robotId,
+      robotId: robotId ?? null,
+      assignment: robotId != null ? "pinned" : "auto",
       type: "goto",
       goal: { x: goal.x, y: goal.y },
       state: "queued",
@@ -103,10 +121,15 @@ export class MissionManager extends EventEmitter {
       history: [{ state: "queued", at: now }],
     };
     this.missions.set(mission.id, mission);
-    this.#queue(robotId).push(mission.id);
-    this.emit("update", mission);
-
-    this.#startNext(robotId);
+    if (mission.robotId) {
+      this.#queue(robotId).push(mission.id);
+      this.emit("update", mission);
+      this.#startNext(robotId);
+    } else {
+      this.fleetQueue.push(mission.id);
+      this.emit("update", mission);
+      this.#dispatch();
+    }
     return mission;
   }
 
@@ -121,15 +144,21 @@ export class MissionManager extends EventEmitter {
       .reverse();
   }
 
-  /** Position in the robot's queue (1 = next up), or null if not queued. */
+  /** Position in its queue (1 = next up): the robot's, or the fleet's if unassigned. */
   queuePosition(mission) {
     if (mission.state !== "queued") return null;
-    return this.#queue(mission.robotId).indexOf(mission.id) + 1;
+    const q = mission.robotId ? this.#queue(mission.robotId) : this.fleetQueue;
+    return q.indexOf(mission.id) + 1;
   }
 
   /** True while the robot's queue is waiting for the robot to come back. */
   isHeld(robotId) {
     return this.held.has(robotId);
+  }
+
+  /** True if no robot in the fleet is ready to take work. */
+  noRobotReady() {
+    return ![...this.robots.values()].some((r) => this.isReady(r));
   }
 
   cancel(id) {
@@ -139,7 +168,7 @@ export class MissionManager extends EventEmitter {
       throw new MissionError(`Mission "${id}" is already ${mission.state}`, 409);
 
     if (mission.state === "queued") {
-      const q = this.#queue(mission.robotId);
+      const q = mission.robotId ? this.#queue(mission.robotId) : this.fleetQueue;
       q.splice(q.indexOf(id), 1);
       this.#finish(mission, "cancelled");
     } else {
@@ -164,8 +193,17 @@ export class MissionManager extends EventEmitter {
     return active ? [active.id, ...ids] : ids;
   }
 
+  /** Fleet emergency stop: cancel every open mission, assigned or not. */
+  cancelEverything() {
+    const ids = [...this.fleetQueue];
+    for (const id of ids) this.cancel(id);
+    for (const robotId of this.robots.keys()) ids.push(...this.cancelAll(robotId));
+    return ids;
+  }
+
   /** Stop timers (tests / shutdown). */
   dispose() {
+    clearInterval(this.dispatchTimer);
     for (const t of this.held.values()) clearTimeout(t);
     this.held.clear();
     for (const { controller } of this.active.values()) controller.abort();
@@ -176,11 +214,38 @@ export class MissionManager extends EventEmitter {
     return this.queues.get(robotId);
   }
 
+  /**
+   * Hand auto missions to free robots: oldest mission first, to the nearest
+   * free robot. "Free" = ready, nothing running, nothing queued.
+   */
+  #dispatch() {
+    if (!this.fleetQueue.length) return;
+    const free = [...this.robots.values()].filter(
+      (r) => this.isReady(r) && !this.active.has(r.id) && !this.#queue(r.id).length
+    );
+    while (this.fleetQueue.length && free.length) {
+      const mission = this.missions.get(this.fleetQueue[0]);
+      const dist = (r) => (r.pose ? Math.hypot(r.pose.x - mission.goal.x, r.pose.y - mission.goal.y) : Infinity);
+      free.sort((a, b) => dist(a) - dist(b));
+      const robot = free.shift();
+
+      this.fleetQueue.shift();
+      mission.robotId = robot.id;
+      mission.history.push({ state: "assigned", at: Date.now(), robotId: robot.id });
+      this.#queue(robot.id).push(mission.id);
+      this.emit("update", mission);
+      this.#startNext(robot.id);
+    }
+    // Missions still waiting: their queue positions changed
+    for (const id of this.fleetQueue) this.emit("update", this.missions.get(id));
+  }
+
   #startNext(robotId) {
     if (this.active.has(robotId)) return;
     const queue = this.#queue(robotId);
     if (!queue.length) {
       this.#release(robotId);
+      this.#dispatch(); // free now: take the next fleet mission, if any
       return;
     }
 
@@ -227,6 +292,7 @@ export class MissionManager extends EventEmitter {
 
   async #run(mission, controller) {
     const robot = this.robots.get(mission.robotId);
+    const others = [...this.robots.values()].filter((r) => r !== robot);
     const { signal } = controller;
     const setPhase = (phase) => {
       if (mission.phase === phase || signal.aborted) return;
@@ -240,7 +306,7 @@ export class MissionManager extends EventEmitter {
     for (let attempt = 1; !signal.aborted; attempt++) {
       mission.attempt = attempt;
       try {
-        await this.executor(mission, { robot, signal, setPhase });
+        await this.executor(mission, { robot, others, signal, setPhase });
         outcome = signal.aborted ? "cancelled" : "succeeded";
         break;
       } catch (e) {
@@ -294,6 +360,7 @@ export function serializeMission(m, manager) {
   const out = {
     id: m.id,
     robotId: m.robotId,
+    assignment: m.assignment,
     type: m.type,
     goal: m.goal,
     state: m.state,
@@ -302,11 +369,16 @@ export function serializeMission(m, manager) {
     createdAt: iso(m.createdAt),
     startedAt: iso(m.startedAt),
     endedAt: iso(m.endedAt),
-    history: m.history.map((h) => (h.error ? { state: h.state, at: iso(h.at), error: h.error } : { state: h.state, at: iso(h.at) })),
+    history: m.history.map((h) => {
+      const e = { state: h.state, at: iso(h.at) };
+      if (h.error) e.error = h.error;
+      if (h.robotId) e.robotId = h.robotId;
+      return e;
+    }),
   };
   const position = manager?.queuePosition(m);
   if (position) out.queuePosition = position;
-  if (m.state === "queued" && manager?.isHeld(m.robotId)) out.onHold = true;
+  if (m.state === "queued" && (m.robotId ? manager?.isHeld(m.robotId) : manager?.noRobotReady())) out.onHold = true;
   if (m.phase) out.phase = m.phase;
   if (m.error) out.error = m.error;
   return out;

@@ -7,7 +7,7 @@ curl / viewer ────HTTP───▶ Node server (:3000) ──WebSocket�
 
 Two processes:
 
-- **Sim** (Docker, `sim/`): ROS 2 Humble with `turtlebot3_fake_node`, `robot_state_publisher`, rosbridge and RViz. It runs on Apple Silicon, where Gazebo doesn't.
+- **Sim** (Docker, `sim/`): ROS 2 Humble with one `turtlebot3_fake_node` and one `cmd_vel_watchdog` per robot, each in its own namespace (`/tb3_0`, ...), plus rosbridge. RViz is optional. It runs on Apple Silicon, where Gazebo doesn't.
 - **Server** (on the host, `server/`): a Node.js backend that speaks the rosbridge JSON protocol, exposes a REST API, pushes live status over Socket.IO and serves the viewer.
 - **Dashboard** (`dashboard/`): a React + TypeScript app built with Vite. The server serves the build at `/dashboard/`. It uses the same REST API and Socket.IO events as everything else, and embeds the viewer in a frame (`/viewer/?embed=1`).
 - **Viewer** (`viewer/`): a plain Three.js + WebXR page with no build step. three.js is served from the server's `node_modules`. It works as a normal 3D view on desktop and as an immersive view in a headset.
@@ -30,11 +30,11 @@ Each layer only depends on the layers below it.
 
 `app.js` wires routes into an Express app, and `index.js` is the entry point that connects everything and starts listening. Keeping `app.js` separate lets tests run the full API against the mock bridge without a real server.
 
-## Where future milestones go
+## What's left
 
 | Milestone | Lands in |
 |---|---|
-| 6: Multiple robots | `src/robots/RobotRegistry.js`, namespaced sims in `sim/launch/` |
+| 7: Polish and publish | `docs/` (architecture write-up, diagrams), demo video, README |
 
 ## Viewer coordinates
 
@@ -78,3 +78,15 @@ The server passes in `createGoToGoalExecutor()` from `src/navigation/goToGoal.js
 | Server or bridge dies completely | `cmd_vel_watchdog` (ROS, in the sim) | Stop the robot after 0.5 s without commands |
 
 Executors can mark an error `retryable = false`; the executor context also gets `setPhase(text)` for progress notes that clients display.
+
+## The fleet
+
+| Piece | Where | Job |
+|---|---|---|
+| Fleet config | `src/config/index.js` (`fleetConfig`) | ids, namespaces, spawn offsets, colours. `ROBOOPS_ROBOTS` sets the count |
+| Map frame | `Robot` | `/odom` pose + spawn offset → `pose` on the shared map. Velocity commands are body-frame, so unchanged |
+| Dispatcher | `MissionManager` | Fleet queue for missions without `robotId`. Oldest mission → nearest free, ready robot. Runs on create, on finish, and every 500 ms |
+| Coordination | `goToGoal` (`computeCommand`) | Right of way (lower id wins, the other waits), then go around anything on the path, passing on its right. Waiting and going around pause the stuck/timeout clocks, capped at 30 s |
+| Fleet stop | `POST /fleet/stop` | `cancelEverything()` and stop every robot |
+
+Why right of way and not "push away from each other": with symmetric rules two robots meeting head-on can push against each other with equal force and freeze. Making exactly one of them wait breaks the symmetry, so the other can always move.

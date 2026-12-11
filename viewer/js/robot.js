@@ -1,7 +1,7 @@
 // One robot in the 3D scene: a TurtleBot3 Burger model, a state ring,
 // a label and a trail. Poses arrive at ~10 Hz and are smoothed every frame.
 import * as THREE from "three";
-import { rosToThree, textSprite } from "./scene.js";
+import { rosToThree, textSprite, robotColor } from "./scene.js";
 
 export const STATE_COLORS = {
   idle: 0x3fb950,
@@ -19,7 +19,7 @@ const TRAIL_MIN_STEP = 0.01; // metres between trail points
 const SMOOTHING = 12;        // higher = snappier interpolation
 
 export class RobotView {
-  constructor(id) {
+  constructor(id, colorIndex = 0) {
     this.id = id;
     this.group = new THREE.Group();     // positioned in the world
     this.body = buildBurger();          // rotated by heading
@@ -33,10 +33,11 @@ export class RobotView {
     this.ring.position.y = 0.003;
     this.group.add(this.ring);
 
-    this.label = textSprite(id, 0xe6e9ef, new THREE.Vector3(0, 0.27, 0), 0.045);
+    this.color = robotColor(colorIndex);
+    this.label = textSprite(id, this.color, new THREE.Vector3(0, 0.27, 0), 0.05);
     this.group.add(this.label);
 
-    this.trail = buildTrail();
+    this.trail = buildTrail(this.color);
 
     this.target = null;   // { x, y, yaw } in ROS frame
     this.current = null;
@@ -107,11 +108,11 @@ export class RobotView {
   }
 }
 
-function buildTrail() {
+function buildTrail(color) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(TRAIL_MAX_POINTS * 3), 3));
   geo.setDrawRange(0, 0);
-  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x4c9aff, transparent: true, opacity: 0.7 }));
+  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.75 }));
   line.frustumCulled = false;
   return line;
 }

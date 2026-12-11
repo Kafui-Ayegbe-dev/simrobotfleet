@@ -8,6 +8,11 @@ import * as THREE from "three";
 
 export const rosToThree = (x, y, z = 0) => new THREE.Vector3(x, z, -y);
 
+// One identity colour per robot (status.colorIndex). Validated for colour-blind
+// separation on the dark background; robot names are always shown as text too.
+export const ROBOT_COLORS = [0x9887ef, 0xe76624, 0x00a888, 0x338ced, 0xe24d8b];
+export const robotColor = (i = 0) => ROBOT_COLORS[i % ROBOT_COLORS.length];
+
 export function buildEnvironment() {
   const world = new THREE.Group();
   world.name = "world";

@@ -52,7 +52,7 @@ function missionLabel(m) {
 const missionRow = (m) => `
   <li class="mission mission--${m.state}" title="${m.error ?? m.history?.at(-1)?.error ?? ""}">
     <span class="mission__id">${m.id}</span>
-    <span class="mission__goal">(${fmt(m.goal.x, 1)}, ${fmt(m.goal.y, 1)})</span>
+    <span class="mission__goal">(${fmt(m.goal.x, 1)}, ${fmt(m.goal.y, 1)}) ${m.robotId ?? "fleet"}</span>
     <span class="pill pill--${m.state}">${missionLabel(m)}</span>
   </li>`;
 

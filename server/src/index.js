@@ -1,10 +1,10 @@
-// Entry point: connect to rosbridge, create the robot, missions and telemetry,
+// Entry point: connect to rosbridge, create the fleet, missions and telemetry,
 // then start the HTTP(S) server.
 import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import os from "node:os";
-import { config } from "./config/index.js";
+import { config, fleetConfig } from "./config/index.js";
 import { RosBridge } from "./ros/rosbridge.js";
 import { Robot } from "./robots/Robot.js";
 import { createApp } from "./app.js";
@@ -20,8 +20,8 @@ bridge.on("disconnected", () => console.warn("[rosbridge] disconnected, retrying
 bridge.on("error", (e) => console.warn(`[rosbridge] ${e.code ?? e.message}`));
 bridge.connect();
 
-const robot = new Robot("tb3_0", bridge);
-const robots = [robot];
+const robots = fleetConfig().map(({ id, ...opts }) => new Robot(id, bridge, opts));
+console.log(`[fleet] ${robots.map((r) => `${r.id} (${r.namespace ?? r.cmdTopic.replace("/cmd_vel", "")})`).join(", ")}`);
 const telemetry = new TelemetryBuffer({ robots });
 const missions = new MissionManager({ robots, executor: createGoToGoalExecutor() });
 // Log state changes (not every progress note)
@@ -34,9 +34,10 @@ missions.on("update", (m) => {
   const extra = [m.phase, m.state === "retrying" ? `attempt ${m.attempt}/${m.maxAttempts} failed` : null, reason]
     .filter(Boolean)
     .join(": ");
-  console.log(`[mission] ${m.id} ${m.state} -> (${m.goal.x}, ${m.goal.y})${extra ? ` (${extra})` : ""}`);
+  const who = m.robotId ?? "fleet";
+  console.log(`[mission] ${m.id} ${who} ${m.state} -> (${m.goal.x}, ${m.goal.y})${extra ? ` (${extra})` : ""}`);
 });
-robot.on("safety", ({ reason }) => console.warn(`[safety] ${robot.id}: ${reason}`));
+for (const r of robots) r.on("safety", ({ reason }) => console.warn(`[safety] ${r.id}: ${reason}`));
 
 const faults = new FaultInjector({ bridge, robots });
 const app = createApp({ bridge, robots, missions, telemetry, faults, faultsEnabled: config.faultsEnabled });

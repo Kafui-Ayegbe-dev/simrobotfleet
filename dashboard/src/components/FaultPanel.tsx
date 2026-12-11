@@ -10,19 +10,19 @@ const FAULTS: { type: FaultType; label: string; ms: number; explains: string }[]
     type: "disconnect",
     label: "Drop the connection",
     ms: 5000,
-    explains: "Missions pause, then carry on. The server sends a stop when it reconnects.",
+    explains: "Affects every robot. Missions pause, then carry on, and the server sends a stop on reconnect.",
   },
   {
     type: "odom-loss",
     label: "Lose position",
     ms: 5000,
-    explains: "The robot stops reporting where it is, so navigation pauses rather than driving blind.",
+    explains: "The selected robot stops reporting where it is, so its navigation pauses rather than driving blind.",
   },
   {
     type: "stall",
     label: "Stall the robot",
     ms: 8000,
-    explains: "Wheels stop responding. The mission sees no progress, fails the attempt and retries.",
+    explains: "The selected robot's wheels stop responding. Its mission sees no progress, fails the attempt and retries.",
   },
 ];
 

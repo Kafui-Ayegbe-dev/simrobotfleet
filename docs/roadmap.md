@@ -14,5 +14,5 @@ Guiding principle: get the core working quickly, then improve incrementally. No 
   - [x] Go-to-goal navigation, plugged into the mission system: queued missions run back to back
 - [x] **4. Real-time dashboard**: React + TypeScript control panel with e-stop, drive pad, send-to-point, mission table, telemetry charts and the embedded 3D view
 - [x] **5. Failure handling**: retries with backoff, pausing through connection loss, lost-robot detection, held queues, watchdog safety stops (server and ROS side), fault testing
-- [ ] **6. Multiple robots**: mission assignment, coordination, scheduling
+- [x] **6. Multiple robots**: 3 namespaced robots on a shared map, nearest-free-robot dispatching, right-of-way and go-around coordination, fleet emergency stop
 - [ ] **7. Polish and publish**: architecture write-up, demo video, LinkedIn

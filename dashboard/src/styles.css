@@ -474,3 +474,81 @@ code {
 .faults__item { display: grid; gap: 4px; font-size: 13px; }
 .faults__item .btn { justify-self: start; }
 .btn--fault-on { background: var(--caution-soft); border-color: var(--caution); color: var(--caution); opacity: 1 !important; }
+
+/* ---------- Fleet (Milestone 6) ---------- */
+
+/* Robot identity colours, validated for colour-blind separation.
+   Names are always shown next to them, so colour never carries identity alone. */
+:root {
+  --robot-0: #6a4ce2;
+  --robot-1: #f47230;
+  --robot-2: #00b894;
+  --robot-3: #257de0;
+  --robot-4: #ee7fac;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --robot-0: #9887ef;
+    --robot-1: #e76624;
+    --robot-2: #00a888;
+    --robot-3: #338ced;
+    --robot-4: #e24d8b;
+  }
+}
+
+.robot-dot {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-right: 7px;
+  border-radius: 50%;
+  vertical-align: 0.05em;
+}
+.robot-dot--0 { background: var(--robot-0); }
+.robot-dot--1 { background: var(--robot-1); }
+.robot-dot--2 { background: var(--robot-2); }
+.robot-dot--3 { background: var(--robot-3); }
+.robot-dot--4 { background: var(--robot-4); }
+
+.robot__name .robot-dot { width: 14px; height: 14px; margin-right: 10px; vertical-align: 0.08em; }
+.robot__stop { margin-top: 14px; }
+
+.robot-cell { display: inline-flex; align-items: center; }
+.robot-cell__how { margin-left: 6px; font-size: 12px; }
+
+.fleet__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.fleet__head .panel__title { margin: 0; }
+.fleet__queue { font-size: 13px; }
+
+.fleet__list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+
+.fleet__robot {
+  display: grid;
+  grid-template-columns: auto 64px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  text-align: left;
+  cursor: pointer;
+}
+.fleet__robot:hover { border-color: var(--muted); }
+.fleet__robot[aria-pressed="true"] { border-color: var(--signal); box-shadow: inset 3px 0 0 var(--signal); }
+.fleet__robot .robot-dot { margin-right: 0; }
+.fleet__id { font-weight: 650; }
+.fleet__robot .state { font-size: 13px; }
+.fleet__job { font-size: 13px; text-align: right; }
+
+.send__form select {
+  padding: 7px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  color: var(--ink);
+}
+
+.alert + .alert { margin-top: 8px; }

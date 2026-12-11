@@ -32,6 +32,13 @@ export function createApp({ bridge, robots, missions, telemetry, faults, faultsE
   app.get("/robots", (_req, res) => {
     res.json({ count: robots.length, robots: robots.map((r) => r.status()) });
   });
+
+  // Fleet emergency stop: every robot halts, every open mission is cancelled
+  app.post("/fleet/stop", (_req, res) => {
+    const cancelledMissions = missions.cancelEverything();
+    const stopped = robots.filter((r) => r.stop()).map((r) => r.id);
+    res.status(stopped.length === robots.length ? 200 : 503).json({ stopped, cancelledMissions });
+  });
   app.use(
     "/robots/:id",
     (req, res, next) => {
@@ -45,7 +52,7 @@ export function createApp({ bridge, robots, missions, telemetry, faults, faultsE
   // Legacy single-robot routes -> default robot
   app.use("/robot", (req, _res, next) => { req.robot = defaultRobot; next(); }, oneRobot);
 
-  app.use("/missions", missionRoutes({ missions, defaultRobotId: defaultRobot.id }));
+  app.use("/missions", missionRoutes({ missions }));
   app.use("/faults", faultRoutes({ faults, enabled: Boolean(faults && faultsEnabled), defaultRobotId: defaultRobot.id }));
 
   // 3D / VR viewer

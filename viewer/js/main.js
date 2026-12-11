@@ -58,10 +58,10 @@ const robots = new Map(); // id -> RobotView
 let latest = [];
 let live = false;
 
-function getRobot(id) {
+function getRobot(id, colorIndex) {
   let view = robots.get(id);
   if (!view) {
-    view = new RobotView(id);
+    view = new RobotView(id, colorIndex);
     world.add(view.group, view.trail);
     robots.set(id, view);
   }
@@ -74,7 +74,8 @@ socket.on("connect", () => { live = true; setConnection(true); });
 socket.on("disconnect", () => { live = false; setConnection(false); });
 socket.on("robots:status", (statuses) => {
   latest = statuses;
-  for (const s of statuses) getRobot(s.id).update(s);
+  for (const s of statuses) getRobot(s.id, s.colorIndex).update(s);
+  missionLayer.setRobotColors(statuses);
   renderRobots(statuses);
 });
 socket.on("missions:snapshot", (list) => {

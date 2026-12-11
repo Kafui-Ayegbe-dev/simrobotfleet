@@ -14,6 +14,34 @@ export const config = {
   faultsEnabled: process.env.ROBOOPS_FAULTS !== "off",
 };
 
+// ---------- The fleet ----------
+// ROBOOPS_ROBOTS sets how many robots to run (default 3). Start the sim with the
+// same number: `start-sim robots:=3`. Each robot gets:
+//   id         tb3_0, tb3_1, ...
+//   namespace  /tb3_0, ...  (its topics are /tb3_0/cmd_vel, /tb3_0/odom)
+//   spawn      where its odometry origin sits on the shared map. Every
+//              turtlebot3_fake_node starts at (0, 0) of its own odom frame, so
+//              without this they would all start on top of each other.
+//   colorIndex which identity colour clients draw it in
+const SPAWN_SLOTS = [
+  { x: 0, y: 0, yaw: 0 },
+  { x: 0, y: 1.2, yaw: 0 },
+  { x: 0, y: -1.2, yaw: 0 },
+  { x: -1.2, y: 0.6, yaw: 0 },
+  { x: -1.2, y: -0.6, yaw: 0 },
+];
+export const MAX_ROBOTS = SPAWN_SLOTS.length;
+
+export function fleetConfig(count = Number(process.env.ROBOOPS_ROBOTS ?? 3)) {
+  const n = Math.min(MAX_ROBOTS, Math.max(1, Math.floor(count) || 1));
+  return SPAWN_SLOTS.slice(0, n).map((spawn, i) => ({
+    id: `tb3_${i}`,
+    namespace: `/tb3_${i}`,
+    spawn,
+    colorIndex: i,
+  }));
+}
+
 // TurtleBot3 Burger hardware limits
 export const LIMITS = {
   maxLinear: 0.22,     // m/s
@@ -68,6 +96,20 @@ export const TELEMETRY = {
   sampleHz: 5,         // poses recorded per second per robot
   capacity: 3000,      // samples kept per robot (3000 at 5 Hz = 10 minutes)
   maxQueryLimit: 3000,
+};
+
+// Robot-to-robot avoidance (see src/navigation/goToGoal.js)
+export const AVOIDANCE = {
+  radius: 0.6,         // m: start reacting to another robot this close
+  stopRadius: 0.3,     // m: going around, closer than this: veer outward
+  clearance: 0.35,     // m: a robot this close to our straight line to the goal is "in the way"
+  maxAvoidMs: 30_000,  // giving way / going around longer than this in one attempt: fail ("blocked")
+  fieldOfView: 1.75,   // rad (~100°) each side of straight ahead: robots behind are ignored
+};
+
+// Fleet dispatcher: how often to look for free robots for unassigned missions
+export const DISPATCH = {
+  intervalMs: 500,
 };
 
 export const REALTIME = {

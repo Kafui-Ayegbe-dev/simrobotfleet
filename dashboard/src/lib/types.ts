@@ -7,6 +7,7 @@ export interface ActiveFault { type: FaultType; until: string; robotId?: string 
 
 export interface RobotStatus {
   id: string;
+  colorIndex: number;
   state: RobotState;
   connected: boolean;
   pose: { x: number; y: number; heading: number } | null;
@@ -21,7 +22,8 @@ export type MissionState = "queued" | "active" | "retrying" | "succeeded" | "fai
 
 export interface Mission {
   id: string;
-  robotId: string;
+  robotId: string | null;        // null while waiting in the fleet queue
+  assignment: "auto" | "pinned";
   type: "goto";
   goal: { x: number; y: number };
   state: MissionState;
@@ -30,7 +32,7 @@ export interface Mission {
   createdAt: string;
   startedAt: string | null;
   endedAt: string | null;
-  history: { state: MissionState; at: string; error?: string }[];
+  history: { state: MissionState | "assigned"; at: string; error?: string; robotId?: string }[];
   queuePosition?: number;
   onHold?: boolean;      // queued, waiting for the robot to come back
   phase?: string;        // progress note, e.g. "waiting for robot"

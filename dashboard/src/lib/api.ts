@@ -22,12 +22,14 @@ export const api = {
   robots: () => request<{ robots: RobotStatus[] }>("/robots").then((r) => r.robots),
 
   missions: () => request<{ missions: Mission[] }>("/missions").then((r) => r.missions),
-  sendMission: (robotId: string, x: number, y: number) => post<Mission>("/missions", { robotId, x, y }),
+  /** robotId undefined = let the fleet pick the nearest free robot */
+  sendMission: (robotId: string | undefined, x: number, y: number) => post<Mission>("/missions", { robotId, x, y }),
   cancelMission: (id: string) => post<Mission>(`/missions/${id}/cancel`),
 
   move: (robotId: string, linear: number, angular: number, durationMs: number) =>
     post(`/robots/${robotId}/move`, { linear, angular, durationMs }),
   stop: (robotId: string) => post<{ stopped: boolean; cancelledMissions: string[] }>(`/robots/${robotId}/stop`),
+  fleetStop: () => post<{ stopped: string[]; cancelledMissions: string[] }>("/fleet/stop"),
 
   faults: () => request<{ enabled: boolean; active: ActiveFault[] }>("/faults"),
   injectFault: (type: FaultType, durationMs: number, robotId?: string) =>
