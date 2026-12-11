@@ -31,7 +31,7 @@ roboops/
     │   ├── telemetry/          # rolling pose history
     │   └── utils/
     ├── test/                   # API tests (use the mock bridge)
-    └── tools/                  # mock-rosbridge.js (fake ROS), draw-smiley.js (demo)
+    └── tools/                  # mock-rosbridge.js (fake ROS), draw-christmas-tree.js, draw-smiley.js (demos)
 ```
 
 ## Setup (one time)
@@ -104,7 +104,7 @@ It follows your system's light or dark mode and works down to phone width.
 
 ## 3D viewer and VR
 
-Open http://localhost:3000/viewer/ while the server is running. Drag to orbit, right-drag to pan, scroll to zoom, and tick **Follow robot** to keep the camera on it. The server pushes positions about 10 times a second over Socket.IO.
+Open http://localhost:3000/viewer/ while the server is running. Drag to orbit, right-drag to pan, scroll to zoom, tick **Follow robot** to keep the camera on it, and tick **Hide finished goals** to clear away finished mission flags (handy when the robots are drawing). The server pushes positions about 10 times a second over Socket.IO.
 
 - **Double-click the floor** to send the robot there as a mission.
 - **Goal markers** show each mission: white = queued, blue (pulsing) = active, green = succeeded, red = failed, grey = cancelled. A dashed line joins the robot to its current goal.
@@ -202,7 +202,9 @@ curl -X DELETE localhost:3000/faults    # end all faults now
 
 Faults act on the server side of the link, so they work the same with the real sim and the mock. Turn fault testing off with `ROBOOPS_FAULTS=off npm start`.
 
-**Demo:** `node tools/draw-smiley.js --missions` queues 48 missions that trace a smiley face.
+**Demos** (run from `server/`, then watch the viewer from above with **Hide finished goals** ticked):
+- `node tools/draw-christmas-tree.js`: the fleet draws a Christmas tree together. tb3_1 does the left side and trunk, tb3_2 the right side and the star, and tb3_0 a garland, all at once (33 missions, about a minute and a half on the real sim speeds).
+- `node tools/draw-smiley.js --missions`: one robot traces a smiley face (48 missions).
 
 Missions and telemetry are kept in memory, so they reset when the server restarts.
 

@@ -103,6 +103,7 @@ canvas { display: block; }
 }
 
 .empty { color: var(--muted); }
+.hud__toggle--tight { margin-top: 6px; padding-top: 0; border-top: 0; }
 
 /* ---------- Missions ---------- */
 :root {

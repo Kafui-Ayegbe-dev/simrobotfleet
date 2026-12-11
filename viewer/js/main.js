@@ -118,6 +118,8 @@ renderer.domElement.addEventListener("dblclick", async (e) => {
   }
 });
 
+document.getElementById("hideDone").addEventListener("change", (e) => missionLayer.setShowFinished(!e.target.checked));
+
 // ---------- Follow mode (desktop) ----------
 const followBox = document.getElementById("follow");
 const lastFollowPos = new THREE.Vector3();

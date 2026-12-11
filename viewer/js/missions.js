@@ -21,6 +21,13 @@ export class MissionLayer {
     this.missions = new Map(); // id -> { mission, marker }
     this.paths = new Map();    // robotId -> dashed line
     this.robotColors = new Map(); // robotId -> colour
+    this.showFinished = true;
+  }
+
+  /** Show or hide markers of finished missions (handy when robots are drawing). */
+  setShowFinished(show) {
+    this.showFinished = show;
+    for (const { mission, marker } of this.missions.values()) marker.visible = show || OPEN.has(mission.state);
   }
 
   /** Learn each robot's colour from its status. */
@@ -48,6 +55,7 @@ export class MissionLayer {
     }
     entry.mission = m;
     setMarkerState(entry.marker, m.state);
+    entry.marker.visible = this.showFinished || OPEN.has(m.state);
     this.#pruneFinished();
   }
 
