@@ -53,6 +53,13 @@ export class Robot extends EventEmitter {
     bridge.subscribe(this.odomTopic, TYPES.odometry, (msg) => {
       if (Date.now() < this.faults.odomLossUntil) return; // simulated sensor/link loss
       const { pose, velocity } = parseOdometry(msg);
+      if (![pose.x, pose.y, pose.yaw].every(Number.isFinite)) {
+        if (!this.warnedBadOdom) {
+          this.warnedBadOdom = true;
+          console.warn(`[robot] ${this.id}: ignoring ${this.odomTopic} with a non-finite pose (check the sim's wheel parameters)`);
+        }
+        return;
+      }
       this.odomPose = pose;
       this.pose = this.#toMap(pose);
       this.velocity = velocity;

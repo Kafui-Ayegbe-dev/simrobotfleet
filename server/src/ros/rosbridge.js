@@ -10,6 +10,7 @@ import WebSocket from "ws";
 export class RosBridge extends EventEmitter {
   constructor(url, { reconnectMs = 2000 } = {}) {
     super();
+    this.badTopics = new Set(); // topics already warned about (unreadable messages)
     this.url = url;
     this.reconnectMs = reconnectMs;
     this.ws = null;
@@ -38,7 +39,20 @@ export class RosBridge extends EventEmitter {
 
     this.ws.on("message", (raw) => {
       let msg;
-      try { msg = JSON.parse(raw.toString()); } catch { return; }
+      const text = raw.toString();
+      try {
+        msg = JSON.parse(text);
+      } catch {
+        // Python's JSON (rosbridge) writes NaN and Infinity, which JSON.parse rejects.
+        // Say so once per topic instead of dropping messages silently.
+        const topic = /"topic":\s*"([^"]+)"/.exec(text)?.[1] ?? "unknown topic";
+        if (!this.badTopics.has(topic)) {
+          this.badTopics.add(topic);
+          const hint = /\bNaN\b|Infinity/.test(text) ? " (it contains NaN or Infinity: check the robot's parameters)" : "";
+          console.warn(`[rosbridge] ignoring an unreadable message on ${topic}${hint}`);
+        }
+        return;
+      }
       if (msg.op === "publish") {
         const sub = this.subscriptions.get(msg.topic);
         if (sub) for (const fn of sub.handlers) fn(msg.msg);

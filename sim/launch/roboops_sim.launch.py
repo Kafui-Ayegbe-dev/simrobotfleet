@@ -21,6 +21,7 @@ TF is published per robot under /tb3_i/tf so the robots' frames don't clash.
 """
 import os
 
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, OpaqueFunction
@@ -29,9 +30,31 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
+def fake_node_params():
+    """The Burger's settings (wheel size, frames) from turtlebot3_fake_node's burger.yaml.
+
+    That file is keyed by the plain node name "turtlebot3_fake_node". ROS 2 matches
+    parameter-file keys against the node's full name, which is
+    "/tb3_0/turtlebot3_fake_node" once the node has a namespace, so passing the file
+    as-is would load nothing. The node would then run with a wheel radius and
+    separation of 0, and its odometry would be NaN. So pass the values directly.
+    """
+    path = os.path.join(get_package_share_directory("turtlebot3_fake_node"), "param", "burger.yaml")
+    with open(path, "r") as f:
+        doc = yaml.safe_load(f)
+    params = next(iter(doc.values()))["ros__parameters"]
+    wheels = params.get("wheels", {})
+    return {
+        "wheels.separation": float(wheels.get("separation", 0.160)),
+        "wheels.radius": float(wheels.get("radius", 0.033)),
+        "joint_states_frame": params.get("joint_states_frame", "base_footprint"),
+        "odom_frame": params.get("odom_frame", "odom"),
+        "base_frame": params.get("base_frame", "base_footprint"),
+    }
+
+
 def robot_nodes(context, *_args, **_kwargs):
-    fake_share = get_package_share_directory("turtlebot3_fake_node")
-    params_file = os.path.join(fake_share, "param", "burger.yaml")
+    params = fake_node_params()
     watchdog_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cmd_vel_watchdog.py")
 
     count = int(LaunchConfiguration("robots").perform(context))
@@ -55,7 +78,7 @@ def robot_nodes(context, *_args, **_kwargs):
                 package="turtlebot3_fake_node",
                 executable="turtlebot3_fake_node",
                 namespace=ns,
-                parameters=[params_file],
+                parameters=[params],
                 remappings=remaps,
                 output="screen",
             )
